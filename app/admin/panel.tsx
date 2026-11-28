@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import type { CmsPatch } from "@/lib/gemini";
 import type { PortfolioContent } from "@/src/content";
 import AiAssistant from "./ai-assistant";
 
@@ -279,6 +280,57 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
   }
   function updateJourney(index: number, patch: Partial<JourneyItem>) {
     updateDraft((current) => ({ ...current, journey: current.journey.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)) }));
+  }
+
+  async function applyAiPatch(patch: CmsPatch): Promise<boolean> {
+    const nextDraft: PortfolioContent = {
+      ...draft,
+      profile: patch.profile ? { ...draft.profile, ...patch.profile } : draft.profile,
+      site: patch.site ? { ...draft.site, ...patch.site } : draft.site,
+      projects: patch.projects
+        ? patch.projects
+        : patch.addProjects
+          ? [...draft.projects, ...patch.addProjects]
+          : draft.projects,
+      ventures: patch.ventures
+        ? patch.ventures
+        : patch.addVentures
+          ? [...draft.ventures, ...patch.addVentures]
+          : draft.ventures,
+      skills: patch.skills
+        ? patch.skills
+        : patch.addSkills
+          ? [...draft.skills, ...patch.addSkills]
+          : draft.skills,
+      journey: patch.journey
+        ? patch.journey
+        : patch.addJourney
+          ? [...draft.journey, ...patch.addJourney]
+          : draft.journey,
+    };
+
+    setDraft(nextDraft);
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/content", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextDraft),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Gagal menyimpan hasil generate AI ke draft.");
+      setDirty(false);
+      setNotice("Data hasil generate AI sudah diterapkan ke CMS & disimpan sebagai draft! Cek tab terkait atau klik Publish changes untuk menayangkan.");
+      return true;
+    } catch (caught) {
+      setDirty(true);
+      setError(caught instanceof Error ? caught.message : "Gagal menyimpan draft.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function saveDraft() {
@@ -615,11 +667,11 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
           {tab === "ai" && (
             <>
               <SectionHeader
-                eyebrow="PERSONAL ENGINEERING & PRODUCT CO-PILOT"
-                title="Mahesa AI Assistant"
-                description="Tanya AI langsung untuk bantu kerjakan proyek, debugging, arsitektur, atau draft konten — semua percakapan tersimpan aman di database Anda."
+                eyebrow="CMS AGENT & PROJECT CO-PILOT"
+                title="Mahesa AI Agent"
+                description="Minta AI membuat atau memperbarui konten CMS (Hero, About, Projects, Skills, Experience, SEO) lalu terapkan dalam 1 klik, atau diskusikan proyek Anda."
               />
-              <AiAssistant projects={draft.projects} />
+              <AiAssistant projects={draft.projects} onApplyPatch={applyAiPatch} />
             </>
           )}
 

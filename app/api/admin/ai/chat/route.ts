@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { getDraftContent } from "@/lib/content-store";
-import { buildAdminSystemPrompt, generateGeminiReply, type ChatTurn } from "@/lib/gemini";
+import { buildAdminSystemPrompt, extractCmsPatch, generateGeminiReply, type ChatTurn } from "@/lib/gemini";
 import { prisma } from "@/lib/prisma";
 import { assertSameOrigin } from "@/lib/security";
 
@@ -68,12 +68,14 @@ export async function POST(request: Request) {
       content: m.content,
     }));
 
-    const replyText = await generateGeminiReply({
+    const rawReply = await generateGeminiReply({
       systemPrompt,
       history,
       userMessage: message,
       maxOutputTokens: 2048,
     });
+
+    const { cleanReply, patch, summary } = extractCmsPatch(rawReply);
 
     const userMessage = await prisma.aiMessage.create({
       data: { conversationId: conversation.id, role: "user", content: message },
@@ -81,7 +83,7 @@ export async function POST(request: Request) {
     });
 
     const assistantMessage = await prisma.aiMessage.create({
-      data: { conversationId: conversation.id, role: "assistant", content: replyText },
+      data: { conversationId: conversation.id, role: "assistant", content: cleanReply },
       select: { id: true, role: true, content: true, createdAt: true },
     });
 
@@ -101,6 +103,8 @@ export async function POST(request: Request) {
       projectId: conversation.projectId,
       userMessage,
       assistantMessage,
+      cmsPatch: patch,
+      patchSummary: summary,
     });
   } catch (error) {
     console.error("Admin AI chat failed", error);

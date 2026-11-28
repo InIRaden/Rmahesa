@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
+import type { CmsPatch } from "@/lib/gemini";
 import type { PortfolioContent } from "@/src/content";
 
 type ConversationSummary = {
@@ -17,16 +18,25 @@ type MessageItem = {
   role: string;
   content: string;
   createdAt: string;
+  cmsPatch?: CmsPatch | null;
+  patchSummary?: string[];
+  applied?: boolean;
 };
 
 const starterPrompts = [
-  "Bantu pecah roadmap & task teknis untuk proyek ini",
-  "Review arsitektur & saran optimasi database / API",
-  "Buatkan draft deskripsi case study yang menarik untuk portofolio",
-  "Bantu analisis potensi bisnis & fitur prioritas MVP",
+  "Generate ulang copy Hero, About & SEO agar lebih profesional dan tajam",
+  "Tambahkan 1 project baru (judul, role, deskripsi, stack, outcome) untuk portofolio saya",
+  "Rapikan & perbarui daftar Skills agar lebih kuat untuk posisi Software Engineer",
+  "Bantu pecah roadmap & arsitektur untuk proyek yang sedang saya kerjakan",
 ];
 
-export default function AiAssistant({ projects }: { projects: PortfolioContent["projects"] }) {
+export default function AiAssistant({
+  projects,
+  onApplyPatch,
+}: {
+  projects: PortfolioContent["projects"];
+  onApplyPatch: (patch: CmsPatch) => Promise<boolean>;
+}) {
   const [configured, setConfigured] = useState(true);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -137,17 +147,26 @@ export default function AiAssistant({ projects }: { projects: PortfolioContent["
         projectId?: string | null;
         userMessage?: MessageItem;
         assistantMessage?: MessageItem;
+        cmsPatch?: CmsPatch | null;
+        patchSummary?: string[];
         error?: string;
       };
       if (!res.ok || !data.assistantMessage || !data.conversationId) {
         throw new Error(data.error || "Gagal mendapatkan jawaban dari Gemini.");
       }
 
+      const enrichedAssistant: MessageItem = {
+        ...data.assistantMessage,
+        cmsPatch: data.cmsPatch ?? null,
+        patchSummary: data.patchSummary ?? [],
+        applied: false,
+      };
+
       setActiveId(data.conversationId);
       setMessages((prev) => [
         ...prev.filter((m) => m.id !== optimisticUser.id),
         data.userMessage ?? optimisticUser,
-        data.assistantMessage!,
+        enrichedAssistant,
       ]);
 
       setConversations((prev) => {
@@ -169,6 +188,14 @@ export default function AiAssistant({ projects }: { projects: PortfolioContent["
       setError(caught instanceof Error ? caught.message : "Gagal menghubungi AI.");
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleApply(messageId: string, patch: CmsPatch) {
+    setError("");
+    const ok = await onApplyPatch(patch);
+    if (ok) {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, applied: true } : m)));
     }
   }
 
@@ -287,8 +314,24 @@ export default function AiAssistant({ projects }: { projects: PortfolioContent["
             ) : (
               messages.map((msg) => (
                 <div key={msg.id} className={`cms-ai-bubble ${msg.role === "user" ? "is-user" : "is-assistant"}`}>
-                  <span className="cms-ai-bubble-role">{msg.role === "user" ? "You" : "Mahesa AI"}</span>
+                  <span className="cms-ai-bubble-role">{msg.role === "user" ? "You" : "Mahesa AI Agent"}</span>
                   <div className="cms-ai-bubble-text">{msg.content}</div>
+                  {msg.cmsPatch && msg.patchSummary && msg.patchSummary.length > 0 && (
+                    <div className="cms-ai-patch-card">
+                      <div className="cms-ai-patch-info">
+                        <strong>CMS Update Ready</strong>
+                        <span>{msg.patchSummary.join(" · ")}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="cms-primary-button"
+                        disabled={msg.applied}
+                        onClick={() => void handleApply(msg.id, msg.cmsPatch!)}
+                      >
+                        {msg.applied ? "Applied & Saved ✓" : "Apply to CMS Draft ✓"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))
             )}

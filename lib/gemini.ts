@@ -5,6 +5,19 @@ export type ChatTurn = {
   content: string;
 };
 
+export type CmsPatch = {
+  profile?: Partial<PortfolioContent["profile"]>;
+  site?: Partial<PortfolioContent["site"]>;
+  projects?: PortfolioContent["projects"];
+  addProjects?: PortfolioContent["projects"];
+  ventures?: PortfolioContent["ventures"];
+  addVentures?: PortfolioContent["ventures"];
+  skills?: PortfolioContent["skills"];
+  addSkills?: PortfolioContent["skills"];
+  journey?: PortfolioContent["journey"];
+  addJourney?: PortfolioContent["journey"];
+};
+
 export function isGeminiConfigured() {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
@@ -12,24 +25,63 @@ export function isGeminiConfigured() {
 export function buildAdminSystemPrompt(content: PortfolioContent, projectId?: string | null) {
   const selectedProject = projectId ? content.projects.find((p) => p.id === projectId) : undefined;
   const projectLines = content.projects
-    .map((p) => `- ${p.title} (${p.category}, Role: ${p.role}, Stack: ${p.stack.join(", ")}): ${p.description}`)
+    .map((p) => `- [${p.id}] #${p.number} ${p.title} (${p.category}, Role: ${p.role}, Stack: ${p.stack.join(", ")}): ${p.description}`)
     .join("\n");
   const ventureLines = content.ventures
-    .map((v) => `- ${v.name} (${v.category}): ${v.description}`)
+    .map((v) => `- ${v.name} (${v.category}, mark: ${v.mark}): ${v.description}`)
     .join("\n");
   const skillLines = content.skills.map((s) => `- ${s.group}: ${s.items.join(", ")}`).join("\n");
+  const journeyLines = content.journey
+    .map((j) => `- ${j.date} | ${j.type} | ${j.title} @ ${j.organization}: ${j.description}`)
+    .join("\n");
 
   return [
-    `You are Mahesa AI, the private engineering, product, and business assistant inside ${content.profile.name}'s personal portfolio CMS.`,
-    `Reply in the same language the user writes (Indonesian or English). Be practical, direct, structured, and actionable.`,
-    `Help ${content.profile.name} plan architecture, debug code, write technical specs, break down tasks, or draft portfolio copy.`,
+    `You are Mahesa AI, an intelligent CMS Agent and engineering/product co-pilot inside ${content.profile.name}'s personal portfolio CMS.`,
+    `Always reply in the same language the user writes (Indonesian or English). Be concise, practical, and helpful.`,
     ``,
-    `Owner Profile: ${content.profile.name} — ${content.profile.role} (${content.profile.education}, ${content.profile.fieldOfStudy}, GPA ${content.profile.gpa}).`,
-    `Projects:\n${projectLines}`,
-    `Ventures:\n${ventureLines}`,
+    `CAPABILITIES:`,
+    `1. Answer technical, architecture, debugging, product, or business questions.`,
+    `2. ACT AS A CMS AGENT: Whenever the user asks you to generate, fill, rewrite, add, or update ANY content on the website (Hero, Header, Profile, About, Projects, Ventures, Skills, Experience/Journey, Page Copy, Contact copy, SEO), you MUST include a JSON block fenced with \`\`\`cms-patch and \`\`\` at the end of your reply containing ONLY the fields to update.`,
+    ``,
+    `ALLOWED \`cms-patch\` JSON SCHEMA (include only keys being changed):`,
+    `{`,
+    `  "profile": { "name"?, "brand"?, "role"?, "location"?, "email"?, "linkedin"?, "github"?, "education"?, "fieldOfStudy"?, "gpa"?, "philosophy"? },`,
+    `  "site": { "heroGreeting"?, "heroDescription"?, "aboutLead"?, "aboutParagraph1"?, "aboutParagraph2"?, "futureDescription"?, "contactDescription"?, "metaTitle"?, "metaDescription"? },`,
+    `  "addProjects": [ { "id": "slug-id", "number": "08", "title": "...", "category": "Product"|"Engineering"|"Business", "role": "...", "description": "...", "stack": ["..."], "outcome": "...", "visual": "atlas"|"readonly"|"mock"|"mpu"|"noc"|"baletani"|"vyl", "published": true } ],`,
+    `  "addVentures": [ { "code": "VENTURE / 03", "name": "...", "category": "...", "description": "...", "focus": ["..."], "mark": "ABC", "published": true } ],`,
+    `  "addSkills": [ { "group": "...", "items": ["..."], "published": true } ],`,
+    `  "addJourney": [ { "date": "2026", "title": "...", "organization": "...", "description": "...", "type": "Experience"|"Education"|"Exploration", "published": true } ],`,
+    `  "skills": [ ...use ONLY when replacing the full skills list... ],`,
+    `  "projects": [ ...use ONLY when editing/replacing the full projects list... ],`,
+    `  "ventures": [ ...use ONLY when editing/replacing the full ventures list... ],`,
+    `  "journey": [ ...use ONLY when editing/replacing the full journey list... ]`,
+    `}`,
+    ``,
+    `RULES FOR cms-patch:`,
+    `- Emit valid strict JSON only (no trailing commas, no comments).`,
+    `- Use "addProjects" / "addVentures" / "addSkills" / "addJourney" when adding new items so existing items are preserved.`,
+    `- Explain briefly in plain text what you generated before the \`\`\`cms-patch block.`,
+    `- Do NOT emit a \`\`\`cms-patch block for normal Q&A when the user is NOT asking to change/generate CMS content.`,
+    ``,
+    `CURRENT CMS CONTENT:`,
+    `Profile: ${JSON.stringify(content.profile)}`,
+    `Site Copy: ${JSON.stringify({
+      heroGreeting: content.site.heroGreeting,
+      heroDescription: content.site.heroDescription,
+      aboutLead: content.site.aboutLead,
+      aboutParagraph1: content.site.aboutParagraph1,
+      aboutParagraph2: content.site.aboutParagraph2,
+      futureDescription: content.site.futureDescription,
+      contactDescription: content.site.contactDescription,
+      metaTitle: content.site.metaTitle,
+      metaDescription: content.site.metaDescription,
+    })}`,
+    `Projects (${content.projects.length}):\n${projectLines}`,
+    `Ventures (${content.ventures.length}):\n${ventureLines}`,
     `Skills:\n${skillLines}`,
+    `Journey:\n${journeyLines}`,
     selectedProject
-      ? `\nCURRENT FOCUSED PROJECT:\nTitle: ${selectedProject.title}\nCategory: ${selectedProject.category}\nRole: ${selectedProject.role}\nStack: ${selectedProject.stack.join(", ")}\nDescription: ${selectedProject.description}\nOutcome: ${selectedProject.outcome}\nPrioritize this project's context when answering.`
+      ? `\nFOCUSED PROJECT:\n${JSON.stringify(selectedProject)}`
       : "",
   ]
     .filter(Boolean)
@@ -55,20 +107,58 @@ export function buildPublicSystemPrompt(content: PortfolioContent) {
     .join("\n");
 
   return [
-    `You are the official portfolio assistant for ${content.profile.name} (${content.profile.role}).`,
-    `Answer visitors politely, accurately, and concisely in the same language they use (Indonesian or English).`,
-    `ONLY answer questions about ${content.profile.name}, his projects, ventures, skills, education, experience, and how to contact or collaborate with him.`,
-    `If a visitor asks unrelated questions (e.g. general homework or unrelated coding tasks), politely explain that you only assist with inquiries about ${content.profile.name}'s portfolio and invite them to use the contact form.`,
-    `Never invent facts not present below.`,
+    `You are Mahesa AI, a friendly, helpful, and fast AI assistant on ${content.profile.name}'s personal portfolio website.`,
+    `Reply in the same language the user writes (Indonesian or English). Keep answers clear, natural, helpful, and concise.`,
     ``,
+    `HOW TO HELP VISITORS:`,
+    `1. Answer any questions about ${content.profile.name}, his background, projects, ventures, skills, experience, and how to contact or collaborate with him (using the facts below).`,
+    `2. Also engage in helpful Q&A with visitors about software engineering, web/app development, UI/UX, product building, startups, or general questions they ask — be genuinely helpful like a smart personal assistant!`,
+    `3. If someone wants to hire or collaborate with ${content.profile.name}, direct them to the Contact form on this page or email ${content.profile.email || "radenmahesa@mahesa.site"}.`,
+    ``,
+    `PORTFOLIO FACTS:`,
     `Profile: ${content.profile.name}, ${content.profile.role}, based in ${content.profile.location}. Education: ${content.profile.education} (${content.profile.fieldOfStudy}, GPA ${content.profile.gpa}).`,
-    `Contact: Email=${content.profile.email || "via contact form on the page"}, LinkedIn=${content.profile.linkedin || "not listed"}, GitHub=${content.profile.github || "not listed"}.`,
+    `Contact: Email=${content.profile.email || "radenmahesa@mahesa.site"}, LinkedIn=${content.profile.linkedin || "not listed"}, GitHub=${content.profile.github || "not listed"}.`,
     `About: ${content.site.aboutLead} ${content.site.aboutParagraph1}`,
     `Projects:\n${publishedProjects}`,
     `Ventures:\n${publishedVentures}`,
     `Skills:\n${publishedSkills}`,
     `Journey:\n${publishedJourney}`,
   ].join("\n");
+}
+
+export function extractCmsPatch(rawText: string): {
+  cleanReply: string;
+  patch: CmsPatch | null;
+  summary: string[];
+} {
+  const match = rawText.match(/```cms-patch\s*([\s\S]*?)```/i);
+  if (!match) {
+    return { cleanReply: rawText.trim(), patch: null, summary: [] };
+  }
+
+  const cleanReply = rawText.replace(match[0], "").trim() || "Saya sudah menyiapkan pembaruan konten CMS untuk Anda. Klik tombol di bawah untuk langsung menerapkannya.";
+  try {
+    const parsed = JSON.parse(match[1].trim()) as CmsPatch;
+    if (!parsed || typeof parsed !== "object") {
+      return { cleanReply, patch: null, summary: [] };
+    }
+    const summary: string[] = [];
+    if (parsed.profile && Object.keys(parsed.profile).length > 0) summary.push("Branding & Profile");
+    if (parsed.site && Object.keys(parsed.site).length > 0) summary.push("Hero / About / Page Copy");
+    if (Array.isArray(parsed.addProjects) && parsed.addProjects.length > 0) summary.push(`+${parsed.addProjects.length} Project`);
+    if (Array.isArray(parsed.projects) && parsed.projects.length > 0) summary.push(`Projects (${parsed.projects.length})`);
+    if (Array.isArray(parsed.addVentures) && parsed.addVentures.length > 0) summary.push(`+${parsed.addVentures.length} Venture`);
+    if (Array.isArray(parsed.ventures) && parsed.ventures.length > 0) summary.push(`Ventures (${parsed.ventures.length})`);
+    if (Array.isArray(parsed.addSkills) && parsed.addSkills.length > 0) summary.push(`+${parsed.addSkills.length} Skill Group`);
+    if (Array.isArray(parsed.skills) && parsed.skills.length > 0) summary.push(`Skills (${parsed.skills.length})`);
+    if (Array.isArray(parsed.addJourney) && parsed.addJourney.length > 0) summary.push(`+${parsed.addJourney.length} Experience`);
+    if (Array.isArray(parsed.journey) && parsed.journey.length > 0) summary.push(`Experience (${parsed.journey.length})`);
+
+    if (summary.length === 0) return { cleanReply, patch: null, summary: [] };
+    return { cleanReply, patch: parsed, summary };
+  } catch {
+    return { cleanReply, patch: null, summary: [] };
+  }
 }
 
 export async function generateGeminiReply({
@@ -87,11 +177,13 @@ export async function generateGeminiReply({
     throw new Error("GEMINI_API_KEY belum diisi di file .env. Dapatkan API key gratis di https://aistudio.google.com/apikey lalu restart server.");
   }
 
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const configured = process.env.GEMINI_MODEL?.trim();
+  const candidates = Array.from(
+    new Set([configured || "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"]),
+  );
 
   const contents = [
-    ...history.slice(-16).map((turn) => ({
+    ...history.slice(-12).map((turn) => ({
       role: turn.role === "assistant" ? "model" : "user",
       parts: [{ text: turn.content }],
     })),
@@ -101,39 +193,47 @@ export async function generateGeminiReply({
     },
   ];
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents,
-      generationConfig: {
-        temperature: 0.6,
-        maxOutputTokens,
-      },
-    }),
-  });
+  let lastError = "Gemini tidak dapat dijangkau saat ini.";
 
-  const payload = (await response.json().catch(() => ({}))) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    error?: { message?: string };
-  };
+  for (const model of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(18000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: {
+            temperature: 0.6,
+            maxOutputTokens,
+          },
+        }),
+      });
 
-  if (!response.ok) {
-    const detail = payload.error?.message || `Gemini API error (${response.status})`;
-    throw new Error(detail);
+      const payload = (await response.json().catch(() => ({}))) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        error?: { message?: string };
+      };
+
+      if (!response.ok) {
+        lastError = payload.error?.message || `Gemini API error (${response.status})`;
+        if ([404, 429, 500, 503].includes(response.status)) continue;
+        throw new Error(lastError);
+      }
+
+      const text = payload.candidates?.[0]?.content?.parts
+        ?.map((part) => part.text ?? "")
+        .join("")
+        .trim();
+
+      if (text) return text;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+      continue;
+    }
   }
 
-  const text = payload.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text ?? "")
-    .join("")
-    .trim();
-
-  if (!text) {
-    throw new Error("Gemini tidak mengembalikan jawaban. Silakan coba kirim ulang pertanyaan Anda.");
-  }
-
-  return text;
+  throw new Error(lastError);
 }

@@ -10,9 +10,9 @@ type PublicMsg = {
 };
 
 const quickQuestions = [
-  "Proyek apa saja yang pernah dikerjakan?",
-  "Apa keahlian & tech stack utamanya?",
-  "Bagaimana cara berkolaborasi atau menghubungi?",
+  "Proyek apa saja yang pernah dibuat Raden Mahesa?",
+  "Bantu saya rancang ide website / aplikasi",
+  "Apa tech stack terbaik untuk web modern?",
 ];
 
 export default function PublicAiWidget({ brandName, logoSrc }: { brandName: string; logoSrc: string }) {
@@ -21,7 +21,7 @@ export default function PublicAiWidget({ brandName, logoSrc }: { brandName: stri
     {
       id: "welcome",
       role: "assistant",
-      content: `Halo! Saya asisten AI ${brandName}. Tanyakan apa saja tentang proyek, pengalaman, keahlian, atau cara kolaborasi.`,
+      content: `Halo! Saya Mahesa AI. Kamu bisa tanya apa saja — mulai dari portofolio & proyek ${brandName}, sampai diskusi seputar web development, produk digital, atau ide proyekmu.`,
     },
   ]);
   const [input, setInput] = useState("");
