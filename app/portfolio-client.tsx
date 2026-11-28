@@ -99,6 +99,8 @@ export default function PortfolioClient({ content, preview = false }: { content:
   const [activeFilter, setActiveFilter] = useState<ProjectCategory>("All");
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [formNotice, setFormNotice] = useState("");
+  const [formError, setFormError] = useState("");
+  const [sendingContact, setSendingContact] = useState(false);
   const [currentYear, setCurrentYear] = useState("2026");
 
   useEffect(() => {
@@ -157,25 +159,37 @@ export default function PortfolioClient({ content, preview = false }: { content:
   const heroPhotoSrc = profile.heroImageUrl || "/images/hero-portrait.jpg";
   const aboutPhotoSrc = profile.aboutImageUrl || "/images/about-portrait.jpg";
 
-  function handleContactSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleContactSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (!form.reportValidity()) return;
+    if (!form.reportValidity() || sendingContact) return;
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
     const message = String(data.get("message") ?? "").trim();
     if (!name || !email || !message) {
-      setFormNotice("Please complete all fields before continuing.");
+      setFormError("Please complete all fields before continuing.");
       return;
     }
-    if (profile.email) {
-      const subject = encodeURIComponent(`Portfolio inquiry from ${name}`);
-      const body = encodeURIComponent(`${message}\n\nFrom: ${name}\nEmail: ${email}`);
-      window.location.href = `mailto:${profile.email}?subject=${subject}&body=${body}`;
-      setFormNotice("Your email draft is ready in your mail application.");
-    } else {
-      setFormNotice("Your message is validated and ready. Add a contact email in the CMS Profile tab to enable direct mail delivery.");
+    setSendingContact(true);
+    setFormNotice("");
+    setFormError("");
+    try {
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, message }),
+      });
+      const result = (await response.json()) as { ok?: boolean; error?: string };
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || "Failed to send message.");
+      }
+      form.reset();
+      setFormNotice("Thank you! Your message has been sent directly to Raden Mahesa's email.");
+    } catch (caught) {
+      setFormError(caught instanceof Error ? caught.message : "Unable to send message right now.");
+    } finally {
+      setSendingContact(false);
     }
   }
 
@@ -600,12 +614,17 @@ export default function PortfolioClient({ content, preview = false }: { content:
                 <label htmlFor="contact-message">Project or message</label>
                 <textarea id="contact-message" name="message" placeholder="Tell me about what you'd like to build together..." rows={3} required minLength={10} />
               </div>
-              <button className="pill-button pill-primary submit-full" type="submit">
-                Send Message <ArrowRight size={15} />
+              <button className="pill-button pill-primary submit-full" type="submit" disabled={sendingContact}>
+                {sendingContact ? "Sending…" : <>Send Message <ArrowRight size={15} /></>}
               </button>
               {formNotice && (
                 <p className="form-notice" role="status">
                   {formNotice}
+                </p>
+              )}
+              {formError && (
+                <p className="form-notice" style={{ color: "#fca5a5" }} role="alert">
+                  {formError}
                 </p>
               )}
             </form>
