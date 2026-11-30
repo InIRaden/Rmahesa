@@ -19,11 +19,11 @@ export type AiModelOption = {
 };
 
 export const DEFAULT_ADMIN_AI_MODELS: AiModelOption[] = [
-  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · Reasoning & Coding", tier: "pro" },
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · Cepat & Seimbang", tier: "flash" },
-  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite · Ringan", tier: "lite" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · Cepat & Stabil (Recommended)", tier: "flash" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite · Ringan & Hemat Kuota", tier: "lite" },
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · Reasoning & Coding (Billing)", tier: "pro" },
   { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite · Fast", tier: "lite" },
-  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash · Latest", tier: "flash" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash · Latest Flash", tier: "flash" },
 ];
 
 let cachedModels: { expiresAt: number; models: AiModelOption[] } | null = null;
@@ -74,13 +74,13 @@ export async function listAvailableGeminiModels(): Promise<AiModelOption[]> {
 
     if (discovered.length === 0) return baseList;
 
-    // Sort discovered: newest version & pro first
+    // Sort discovered: flash & lite first (Free-Tier friendly), then pro, newest versions first
     discovered.sort((a, b) => {
-      const tierRank = { pro: 0, flash: 1, lite: 2 };
+      const tierRank = { flash: 0, lite: 1, pro: 2 };
+      if (tierRank[a.tier] !== tierRank[b.tier]) return tierRank[a.tier] - tierRank[b.tier];
       const verA = Number(a.id.match(/gemini-(\d+(?:\.\d+)?)/i)?.[1] ?? 0);
       const verB = Number(b.id.match(/gemini-(\d+(?:\.\d+)?)/i)?.[1] ?? 0);
-      if (verB !== verA) return verB - verA;
-      return tierRank[a.tier] - tierRank[b.tier];
+      return verB - verA;
     });
 
     // Deduplicate while keeping configured first if present
@@ -152,6 +152,70 @@ function stripHtmlToText(html: string): string {
     .trim();
 }
 
+function extractHtmlMetadataAndText(html: string): string {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const descMatch =
+    html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ??
+    html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
+  const title = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : "";
+  const description = descMatch ? descMatch[1].replace(/\s+/g, " ").trim() : "";
+  const body = stripHtmlToText(html);
+  const header = [title ? `Title: ${title}` : "", description ? `Description: ${description}` : ""].filter(Boolean).join("\n");
+  return header ? `${header}\n\n${body}` : body;
+}
+
+async function fetchGitHubRepoContext(url: URL): Promise<AiAttachment | null> {
+  if (url.hostname.toLowerCase() !== "github.com") return null;
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const [owner, rawRepo] = parts;
+  const repo = rawRepo.replace(/\.git$/i, "");
+  if (!owner || !repo || ["features", "explore", "topics", "marketplace", "orgs", "settings"].includes(owner.toLowerCase())) {
+    return null;
+  }
+
+  try {
+    const [repoRes, readmeRes] = await Promise.all([
+      fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+        signal: AbortSignal.timeout(6000),
+        headers: { "User-Agent": "MahesaPortfolioAI/1.0", Accept: "application/vnd.github+json" },
+      }),
+      fetch(`https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/HEAD/README.md`, {
+        signal: AbortSignal.timeout(6000),
+        headers: { "User-Agent": "MahesaPortfolioAI/1.0" },
+      }),
+    ]);
+
+    const chunks: string[] = [`GitHub Repository: ${owner}/${repo} (${url.toString()})`];
+    if (repoRes.ok) {
+      const info = (await repoRes.json()) as {
+        description?: string;
+        language?: string;
+        topics?: string[];
+        homepage?: string;
+        stargazers_count?: number;
+      };
+      if (info.description) chunks.push(`Description: ${info.description}`);
+      if (info.language) chunks.push(`Primary Language: ${info.language}`);
+      if (Array.isArray(info.topics) && info.topics.length > 0) chunks.push(`Topics: ${info.topics.join(", ")}`);
+      if (info.homepage) chunks.push(`Homepage: ${info.homepage}`);
+    }
+    if (readmeRes.ok) {
+      const readme = (await readmeRes.text()).trim();
+      if (readme) chunks.push(`\nREADME.md:\n${readme.slice(0, 10_000)}`);
+    }
+
+    if (chunks.length <= 1) return null;
+    return {
+      name: url.toString(),
+      mimeType: "text/markdown",
+      textContent: chunks.join("\n").slice(0, 12_000),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchExternalUrlContexts(message: string): Promise<AiAttachment[]> {
   const matches = message.match(/https?:\/\/[^\s<>"{}|\\^`[\])]+/gi);
   if (!matches || matches.length === 0) return [];
@@ -162,25 +226,49 @@ export async function fetchExternalUrlContexts(message: string): Promise<AiAttac
   for (const rawUrl of uniqueUrls) {
     const safeUrl = isSafeExternalUrl(rawUrl);
     if (!safeUrl) continue;
+
+    // Specialized GitHub repo fetcher for rich repo + README context
+    const ghContext = await fetchGitHubRepoContext(safeUrl);
+    if (ghContext) {
+      results.push(ghContext);
+      continue;
+    }
+
     try {
       const res = await fetch(safeUrl.toString(), {
         method: "GET",
         redirect: "follow",
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(9000),
         headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; MahesaPortfolioAI/1.0)",
-          Accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml,application/pdf,application/json,text/plain;q=0.9,*/*;q=0.8",
+          "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
         },
       });
       if (!res.ok) continue;
-      const contentType = res.headers.get("content-type") ?? "text/plain";
-      const rawText = (await res.text()).slice(0, 150_000);
-      const cleaned = contentType.includes("html") ? stripHtmlToText(rawText) : rawText.trim();
+      const contentType = (res.headers.get("content-type") ?? "text/plain").split(";")[0].trim().toLowerCase();
+
+      // Direct PDF or image URL -> pass directly as multimodal inlineData
+      if (contentType === "application/pdf" || ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(contentType)) {
+        const arrayBuf = await res.arrayBuffer();
+        if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= 6 * 1024 * 1024) {
+          results.push({
+            name: safeUrl.toString(),
+            mimeType: contentType,
+            dataBase64: Buffer.from(arrayBuf).toString("base64"),
+          });
+        }
+        continue;
+      }
+
+      const rawText = (await res.text()).slice(0, 200_000);
+      const cleaned = contentType.includes("html") ? extractHtmlMetadataAndText(rawText) : rawText.trim();
       if (!cleaned) continue;
       results.push({
         name: safeUrl.toString(),
-        mimeType: contentType.split(";")[0] || "text/plain",
-        textContent: cleaned.slice(0, 10_000),
+        mimeType: contentType || "text/plain",
+        textContent: cleaned.slice(0, 12_000),
       });
     } catch {
       // Ignore unreachable external URLs; Gemini url_context/google_search can still attempt
@@ -227,7 +315,8 @@ export function buildAdminSystemPrompt(content: PortfolioContent, projectId?: st
     ``,
     `CAPABILITIES:`,
     `1. Answer technical, architecture, debugging, product, or business questions.`,
-    `2. ACT AS A CMS AGENT: Whenever the user asks you to generate, fill, rewrite, add, or update ANY content on the website (Hero, Header, Profile, About, Projects, Ventures, Skills, Experience/Journey, Page Copy, Contact copy, SEO), you MUST include a JSON block fenced with \`\`\`cms-patch and \`\`\` at the end of your reply containing ONLY the fields to update.`,
+    `2. EXTERNAL LINKS & FILES: Whenever fetched webpage/GitHub/PDF/image context is attached in the user message (marked with [Attached Context: ...]), READ IT THOROUGHLY and follow the user's exact instruction using that source material. Never claim you cannot access a link if its fetched content is provided.`,
+    `3. ACT AS A CMS AGENT: Whenever the user asks you to generate, fill, rewrite, add, or update ANY content on the website (Hero, Header, Profile, About, Projects, Ventures, Skills, Experience/Journey, Page Copy, Contact copy, SEO), you MUST include a JSON block fenced with \`\`\`cms-patch and \`\`\` at the end of your reply containing ONLY the fields to update.`,
     ``,
     `ALLOWED \`cms-patch\` JSON SCHEMA (include only keys being changed):`,
     `{`,
@@ -381,10 +470,10 @@ export async function generateGeminiReplyWithMeta({
         cleanRequested,
         configured,
         "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
         "gemini-flash-lite-latest",
-        "gemini-3.8-flash",
+        "gemini-2.0-flash",
+        "gemini-3.5-flash-lite",
       ].filter((m): m is string => Boolean(m)),
     ),
   );
@@ -419,11 +508,15 @@ export async function generateGeminiReplyWithMeta({
 
   let lastError = "Gemini tidak dapat dijangkau saat ini.";
 
+  const hasFetchedUrlContext = attachments.some((a) => /^https?:\/\//i.test(a.name));
+
   for (const model of candidates) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const toolAttempts: Array<Array<Record<string, unknown>> | undefined> = enableWebTools
-      ? [[{ url_context: {} }, { google_search: {} }], [{ google_search: {} }], undefined]
-      : [undefined];
+    // If server already fetched the URL content cleanly, avoid unnecessary grounding calls that burn Free-Tier quota first
+    const toolAttempts: Array<Array<Record<string, unknown>> | undefined> =
+      enableWebTools && !hasFetchedUrlContext
+        ? [[{ url_context: {} }, { google_search: {} }], undefined]
+        : [undefined];
 
     for (const tools of toolAttempts) {
       try {
@@ -453,8 +546,8 @@ export async function generateGeminiReplyWithMeta({
 
         if (!response.ok) {
           lastError = payload.error?.message || `Gemini API error (${response.status})`;
-          // If this model doesn't support a specific tool (HTTP 400), retry without that tool
-          if (response.status === 400 && tools) continue;
+          // If this model rejects tools or hits grounding quota (400/429), retry same model without tools first
+          if ((response.status === 400 || response.status === 429) && tools) continue;
           if ([404, 429, 500, 503].includes(response.status)) break;
           throw new Error(lastError);
         }

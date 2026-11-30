@@ -6,11 +6,11 @@ import AiMarkdown from "@/app/ai-markdown";
 import type { AiModelOption, CmsPatch } from "@/lib/gemini";
 import type { PortfolioContent } from "@/src/content";
 
-const MODEL_STORAGE_KEY = "mahesa-admin-ai-model-v1";
+const MODEL_STORAGE_KEY = "mahesa-admin-ai-model-v2";
 const FALLBACK_MODELS: AiModelOption[] = [
-  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · Reasoning & Coding", tier: "pro" },
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · Cepat & Seimbang", tier: "flash" },
-  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite · Ringan", tier: "lite" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · Cepat & Stabil (Recommended)", tier: "flash" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite · Ringan & Hemat Kuota", tier: "lite" },
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · Reasoning & Coding (Billing)", tier: "pro" },
 ];
 
 type ConversationSummary = {
