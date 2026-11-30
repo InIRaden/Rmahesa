@@ -5,8 +5,15 @@ import { assertSameOrigin } from "@/lib/security";
 
 export const runtime = "nodejs";
 
-const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/avif", "image/gif"]);
-const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/avif",
+  "image/gif",
+  "application/pdf",
+]);
+const MAX_SIZE_BYTES = 10 * 1024 * 1024;
 
 export async function POST(request: Request) {
   if (!assertSameOrigin(request)) return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
@@ -26,10 +33,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Asset name and alt text are required." }, { status: 400 });
     }
     if (!ALLOWED_TYPES.has(file.type)) {
-      return NextResponse.json({ error: "Choose a PNG, JPG, WEBP, AVIF, or GIF image." }, { status: 400 });
+      return NextResponse.json({ error: "Format harus PNG, JPG, WEBP, AVIF, GIF, atau PDF." }, { status: 400 });
     }
     if (file.size <= 0 || file.size > MAX_SIZE_BYTES) {
-      return NextResponse.json({ error: "Image size must be 5 MB or less." }, { status: 400 });
+      return NextResponse.json({ error: "Ukuran file maksimal 10 MB." }, { status: 400 });
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());

@@ -433,6 +433,11 @@ export default function PortfolioClient({ content, preview = false }: { content:
     [preview, journey],
   );
 
+  const visibleCertificates = useMemo(
+    () => (content.certificates ?? []).filter((cert) => preview || cert.published !== false),
+    [preview, content.certificates],
+  );
+
   const nameParts = profile.name.trim().split(/\s+/);
   const firstName = nameParts[0] ?? profile.name;
   const lastName = nameParts.slice(1).join(" ");
@@ -915,6 +920,57 @@ export default function PortfolioClient({ content, preview = false }: { content:
             ))}
           </div>
         </div>
+
+        {visibleCertificates.length > 0 && (
+          <div className="section-shell certificates-block">
+            <div className="certificates-head">
+              <span className="kicker">CERTIFICATIONS</span>
+              <h3>Certificates &amp; Credentials</h3>
+            </div>
+            <div className="certificates-grid">
+              {visibleCertificates.map((cert) => (
+                <article className="certificate-card" key={cert.id}>
+                  <div className="certificate-preview">
+                    {cert.fileUrl ? (
+                      cert.fileType === "pdf" ? (
+                        <div className="certificate-pdf-fallback">
+                          <span>PDF</span>
+                          <small>Certificate Document</small>
+                        </div>
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={cert.fileUrl} alt={cert.title} />
+                      )
+                    ) : (
+                      <div className="certificate-pdf-fallback">
+                        <span>CERT</span>
+                        <small>{cert.issuer}</small>
+                      </div>
+                    )}
+                  </div>
+                  <div className="certificate-body">
+                    <span className="certificate-date">{cert.date}</span>
+                    <h4>{cert.title}</h4>
+                    <p>{cert.issuer}</p>
+                    {cert.credentialId && <small className="certificate-id">ID: {cert.credentialId}</small>}
+                    <div className="certificate-links">
+                      {cert.fileUrl && (
+                        <a href={cert.fileUrl} target="_blank" rel="noreferrer" className="certificate-link">
+                          View Certificate <ExternalArrowIcon size={13} />
+                        </a>
+                      )}
+                      {cert.credentialUrl && (
+                        <a href={cert.credentialUrl} target="_blank" rel="noreferrer" className="certificate-link is-secondary">
+                          Verify <ExternalArrowIcon size={13} />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Dark CTA & Contact Banner */}

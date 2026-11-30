@@ -14,6 +14,7 @@ function normalizeContent(raw: unknown): PortfolioContent {
     ventures: Array.isArray(value.ventures) ? value.ventures as PortfolioContent["ventures"] : initialContent.ventures,
     skills: Array.isArray(value.skills) ? value.skills as PortfolioContent["skills"] : initialContent.skills,
     journey: Array.isArray(value.journey) ? value.journey as PortfolioContent["journey"] : initialContent.journey,
+    certificates: Array.isArray(value.certificates) ? value.certificates as PortfolioContent["certificates"] : initialContent.certificates,
   };
 }
 

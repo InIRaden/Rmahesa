@@ -152,6 +152,18 @@ export const journey = [
   },
 ];
 
+export type CertificateItem = {
+  id: string;
+  title: string;
+  issuer: string;
+  date: string;
+  credentialId?: string;
+  credentialUrl?: string;
+  fileUrl?: string;
+  fileType?: "image" | "pdf";
+  published?: boolean;
+};
+
 export type PortfolioContent = {
   profile: typeof profile & {
     education: string;
@@ -165,6 +177,7 @@ export type PortfolioContent = {
   ventures: Array<(typeof ventures)[number] & { published?: boolean; imageUrl?: string }>;
   skills: Array<(typeof skills)[number] & { published?: boolean }>;
   journey: Array<(typeof journey)[number] & { published?: boolean; imageUrl?: string }>;
+  certificates: CertificateItem[];
   site: {
     heroGreeting: string;
     heroTitleLine1: string;
@@ -199,6 +212,7 @@ export const initialContent: PortfolioContent = {
   ventures: ventures.map((venture) => ({ ...venture, published: true })),
   skills: skills.map((skill) => ({ ...skill, published: true })),
   journey: journey.map((item) => ({ ...item, published: true })),
+  certificates: [],
   site: {
     heroGreeting: "Hello, I'm",
     heroTitleLine1: "Think beyond",

@@ -3,15 +3,27 @@
 import { useId, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { CmsPatch } from "@/lib/gemini";
-import type { PortfolioContent } from "@/src/content";
+import type { CertificateItem, PortfolioContent } from "@/src/content";
 import AiAssistant from "./ai-assistant";
+import DocumentVault from "./document-vault";
 
 type Project = PortfolioContent["projects"][number];
 type Venture = PortfolioContent["ventures"][number];
 type SkillGroup = PortfolioContent["skills"][number];
 type JourneyItem = PortfolioContent["journey"][number];
 type MediaItem = PortfolioContent["media"][number];
-type Tab = "overview" | "ai" | "profile" | "projects" | "ventures" | "skills" | "journey" | "media" | "site";
+type Tab =
+  | "overview"
+  | "ai"
+  | "profile"
+  | "projects"
+  | "ventures"
+  | "skills"
+  | "journey"
+  | "certificates"
+  | "documents"
+  | "media"
+  | "site";
 
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "overview", label: "Overview", icon: "▦" },
@@ -21,6 +33,8 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "ventures", label: "Ventures", icon: "◇" },
   { id: "skills", label: "Skills", icon: "⌘" },
   { id: "journey", label: "Experience", icon: "↗" },
+  { id: "certificates", label: "Certificates", icon: "★" },
+  { id: "documents", label: "Documents", icon: "▣" },
   { id: "site", label: "Page copy", icon: "☷" },
   { id: "media", label: "Media library", icon: "▧" },
 ];
@@ -251,6 +265,13 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
   const [selectedVenture, setSelectedVenture] = useState(0);
   const [selectedSkill, setSelectedSkill] = useState(0);
   const [selectedJourney, setSelectedJourney] = useState(0);
+  const [selectedCertificateId, setSelectedCertificateId] = useState(initialContent.certificates?.[0]?.id ?? "");
+
+  const certificatesList = draft.certificates ?? [];
+  const selectedCertificate = useMemo(
+    () => certificatesList.find((cert) => cert.id === selectedCertificateId) ?? certificatesList[0],
+    [certificatesList, selectedCertificateId],
+  );
 
   const selectedProject = useMemo(
     () => draft.projects.find((project) => project.id === selectedProjectId) ?? draft.projects[0],
@@ -280,6 +301,42 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
   }
   function updateJourney(index: number, patch: Partial<JourneyItem>) {
     updateDraft((current) => ({ ...current, journey: current.journey.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)) }));
+  }
+  function updateCertificate(id: string, patch: Partial<CertificateItem>) {
+    updateDraft((current) => ({
+      ...current,
+      certificates: (current.certificates ?? []).map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    }));
+  }
+  function addCertificate() {
+    const id = `cert-${Date.now()}`;
+    updateDraft((current) => ({
+      ...current,
+      certificates: [
+        ...(current.certificates ?? []),
+        {
+          id,
+          title: "Sertifikat Baru",
+          issuer: "Nama Lembaga / Penyelenggara",
+          date: String(new Date().getFullYear()),
+          credentialId: "",
+          credentialUrl: "",
+          fileUrl: "",
+          fileType: "image",
+          published: true,
+        },
+      ],
+    }));
+    setSelectedCertificateId(id);
+  }
+  function removeCertificate(id: string) {
+    updateDraft((current) => {
+      const remaining = (current.certificates ?? []).filter((item) => item.id !== id);
+      if (selectedCertificateId === id) {
+        setSelectedCertificateId(remaining[0]?.id ?? "");
+      }
+      return { ...current, certificates: remaining };
+    });
   }
 
   async function applyAiPatch(patch: CmsPatch): Promise<boolean> {
@@ -507,6 +564,7 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
               {item.label}
               {item.id === "projects" && <i>{draft.projects.length}</i>}
               {item.id === "journey" && <i>{draft.journey.length}</i>}
+              {item.id === "certificates" && certificatesList.length > 0 && <i>{certificatesList.length}</i>}
             </button>
           ))}
         </nav>
@@ -658,6 +716,12 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
                   </button>
                   <button onClick={() => setTab("journey")}>
                     ＋ Experience &amp; photos <span>↗</span>
+                  </button>
+                  <button onClick={() => setTab("certificates")}>
+                    ★ Upload certificates <span>↗</span>
+                  </button>
+                  <button onClick={() => setTab("documents")}>
+                    ▣ Private documents vault <span>↗</span>
                   </button>
                 </div>
               </section>
@@ -1430,6 +1494,135 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
               </div>
             </>
           )}
+
+          {tab === "certificates" && (
+            <>
+              <SectionHeader
+                eyebrow="CREDENTIALS & CERTIFICATIONS"
+                title="Sertifikat"
+                description="Upload file sertifikat (gambar PNG/JPG/WEBP atau PDF) dan kelola kredensial yang ingin ditampilkan di portofolio publik."
+                action={
+                  <button className="cms-primary-button" type="button" onClick={addCertificate}>
+                    ＋ Tambah sertifikat
+                  </button>
+                }
+              />
+
+              {certificatesList.length === 0 ? (
+                <div className="cms-card">
+                  <div className="cms-empty-state">
+                    Belum ada sertifikat. Klik <strong>＋ Tambah sertifikat</strong> di kanan atas untuk mengunggah sertifikat pertama Anda (gambar atau PDF).
+                  </div>
+                </div>
+              ) : (
+                <div className="cms-editor-layout">
+                  <div className="cms-item-list">
+                    {certificatesList.map((cert) => (
+                      <button
+                        key={cert.id}
+                        type="button"
+                        className={`cms-item-button ${selectedCertificate?.id === cert.id ? "active" : ""}`}
+                        onClick={() => setSelectedCertificateId(cert.id)}
+                      >
+                        <div>
+                          <strong>{cert.title || "Untitled certificate"}</strong>
+                          <small>
+                            {cert.issuer} · {cert.date}
+                          </small>
+                        </div>
+                        <span className={`cms-pill ${cert.published !== false ? "live" : ""}`}>
+                          {cert.published !== false ? "Live" : "Draft"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {selectedCertificate && (
+                    <div className="cms-card cms-editor-card">
+                      <div className="cms-card-heading">
+                        <div>
+                          <div className="cms-eyebrow">EDIT SERTIFIKAT</div>
+                          <h2>{selectedCertificate.title || "Sertifikat"}</h2>
+                        </div>
+                        <StatusToggle
+                          value={selectedCertificate.published !== false}
+                          onChange={(value) => updateCertificate(selectedCertificate.id, { published: value })}
+                        />
+                      </div>
+
+                      <div className="cms-form-grid">
+                        <Field
+                          label="Judul sertifikat"
+                          value={selectedCertificate.title}
+                          placeholder="Contoh: AWS Certified Cloud Practitioner"
+                          onChange={(value) => updateCertificate(selectedCertificate.id, { title: value })}
+                        />
+                        <Field
+                          label="Penerbit / Lembaga"
+                          value={selectedCertificate.issuer}
+                          placeholder="Contoh: Dicoding, Coursera, BNSP, Google"
+                          onChange={(value) => updateCertificate(selectedCertificate.id, { issuer: value })}
+                        />
+                        <Field
+                          label="Tanggal / Tahun terbit"
+                          value={selectedCertificate.date}
+                          placeholder="Contoh: Nov 2025 atau 2026"
+                          onChange={(value) => updateCertificate(selectedCertificate.id, { date: value })}
+                        />
+                        <Field
+                          label="ID Kredensial (opsional)"
+                          value={selectedCertificate.credentialId ?? ""}
+                          placeholder="Contoh: CERT-2026-8812"
+                          onChange={(value) => updateCertificate(selectedCertificate.id, { credentialId: value })}
+                        />
+                        <div className="cms-field-full">
+                          <Field
+                            label="Link verifikasi kredensial (opsional)"
+                            type="url"
+                            value={selectedCertificate.credentialUrl ?? ""}
+                            placeholder="https://..."
+                            onChange={(value) => updateCertificate(selectedCertificate.id, { credentialUrl: value })}
+                          />
+                        </div>
+                        <div className="cms-field-full">
+                          <CertificateFilePicker
+                            fileUrl={selectedCertificate.fileUrl ?? ""}
+                            fileType={selectedCertificate.fileType ?? "image"}
+                            title={selectedCertificate.title}
+                            onChange={(fileUrl, fileType) => updateCertificate(selectedCertificate.id, { fileUrl, fileType })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="cms-form-footer">
+                        <button
+                          type="button"
+                          className="cms-danger-button"
+                          onClick={() => removeCertificate(selectedCertificate.id)}
+                        >
+                          Hapus sertifikat
+                        </button>
+                        <button className="cms-primary-button" onClick={saveDraft} disabled={saving}>
+                          {saving ? "Menyimpan…" : "Simpan draft sertifikat"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "documents" && (
+            <>
+              <SectionHeader
+                eyebrow="PRIVATE DOCUMENT VAULT"
+                title="Dokumen Pribadi, Kerja & Kuliah"
+                description="Simpan dan kelola dokumen penting seperti Ijazah, KTP, KK, kontrak kerja, KRS/KHS, tugas kuliah, serta arsip lainnya secara aman di brankas privat admin."
+              />
+              <DocumentVault />
+            </>
+          )}
         </div>
       </section>
     </main>
@@ -1510,5 +1703,112 @@ function MediaAdder({ onAdd }: { onAdd: (item: MediaItem) => void }) {
       </button>
       {error && <p className="cms-error">{error}</p>}
     </form>
+  );
+}
+
+function CertificateFilePicker({
+  fileUrl,
+  fileType,
+  title,
+  onChange,
+}: {
+  fileUrl: string;
+  fileType: "image" | "pdf";
+  title: string;
+  onChange: (url: string, type: "image" | "pdf") => void;
+}) {
+  const inputId = useId();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+
+  async function handleFileChange(file: File | undefined) {
+    if (!file) return;
+    setUploadError("");
+    const allowed = ["image/png", "image/jpeg", "image/webp", "image/avif", "image/gif", "application/pdf"];
+    if (!allowed.includes(file.type)) {
+      setUploadError("Format sertifikat harus PNG, JPG, WEBP, AVIF, GIF, atau PDF.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError("Ukuran file sertifikat maksimal 10 MB.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const cleanName = file.name.replace(/\.[^.]+$/, "").slice(0, 80) || title || "Sertifikat";
+      const body = new FormData();
+      body.append("file", file);
+      body.append("name", `Certificate — ${cleanName}`);
+      body.append("alt", `${title || cleanName} certificate`);
+      const res = await fetch("/api/admin/media", { method: "POST", body });
+      const uploaded = (await res.json()) as { id?: string; url?: string; error?: string };
+      if (!res.ok || !uploaded.url) {
+        throw new Error(uploaded.error || "Gagal mengunggah sertifikat.");
+      }
+      onChange(uploaded.url, file.type === "application/pdf" ? "pdf" : "image");
+    } catch (caught) {
+      setUploadError(caught instanceof Error ? caught.message : "Gagal mengunggah sertifikat.");
+    } finally {
+      setUploading(false);
+      const el = document.getElementById(inputId) as HTMLInputElement | null;
+      if (el) el.value = "";
+    }
+  }
+
+  return (
+    <div className="cms-image-picker">
+      <div className="cms-image-picker-head">
+        <span>File sertifikat (Gambar atau PDF)</span>
+        <small>Upload langsung dari perangkat Anda (maks 10 MB, tersimpan di PostgreSQL)</small>
+      </div>
+      <div className="cms-image-picker-body">
+        <div className="cms-image-preview">
+          {fileUrl ? (
+            fileType === "pdf" ? (
+              <span className="cms-cert-pdf-badge">PDF</span>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={fileUrl} alt={title || "Certificate"} />
+            )
+          ) : (
+            <span>No file</span>
+          )}
+        </div>
+        <div className="cms-image-controls">
+          <div className="cms-image-buttons">
+            <label className="cms-outline-button cms-upload-btn" htmlFor={inputId}>
+              {uploading ? "Mengunggah…" : "Upload sertifikat (IMG / PDF)"}
+            </label>
+            <input
+              id={inputId}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/avif,image/gif,application/pdf"
+              style={{ display: "none" }}
+              disabled={uploading}
+              onChange={(e) => handleFileChange(e.target.files?.[0])}
+            />
+            {fileUrl && (
+              <>
+                <a href={fileUrl} target="_blank" rel="noreferrer" className="cms-outline-button cms-upload-btn">
+                  Lihat file ↗
+                </a>
+                <button type="button" className="cms-danger-button" onClick={() => onChange("", "image")}>
+                  Hapus file
+                </button>
+              </>
+            )}
+          </div>
+          <input
+            type="text"
+            className="cms-inline-url"
+            value={fileUrl}
+            onChange={(e) => onChange(e.target.value, e.target.value.toLowerCase().endsWith(".pdf") ? "pdf" : fileType)}
+            placeholder="Atau tempel URL file sertifikat (/api/media/... atau https://...)"
+            aria-label="Certificate file URL"
+          />
+          {uploadError && <p className="cms-error">{uploadError}</p>}
+        </div>
+      </div>
+    </div>
   );
 }

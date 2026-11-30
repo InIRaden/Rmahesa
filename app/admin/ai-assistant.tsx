@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { DragEvent, FormEvent, KeyboardEvent } from "react";
+import AiMarkdown from "@/app/ai-markdown";
 import type { CmsPatch } from "@/lib/gemini";
 import type { PortfolioContent } from "@/src/content";
 
@@ -30,6 +31,29 @@ const starterPrompts = [
   "Bantu pecah roadmap & arsitektur untuk proyek yang sedang saya kerjakan",
 ];
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatChatDate(iso: string): string {
+  try {
+    const date = new Date(iso);
+    const now = new Date();
+    const sameDay =
+      date.getDate() === now.getDate() &&
+      date.getMonth() === now.getMonth() &&
+      date.getFullYear() === now.getFullYear();
+    if (sameDay) {
+      return date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+    }
+    return date.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+  } catch {
+    return "";
+  }
+}
+
 export default function AiAssistant({
   projects,
   onApplyPatch,
@@ -37,12 +61,16 @@ export default function AiAssistant({
   projects: PortfolioContent["projects"];
   onApplyPatch: (patch: CmsPatch) => Promise<boolean>;
 }) {
+  const fileInputId = useId();
   const [configured, setConfigured] = useState(true);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string>("");
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [input, setInput] = useState("");
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  const [dragActive, setDragActive] = useState(false);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
@@ -56,6 +84,15 @@ export default function AiAssistant({
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
+
+  const filteredConversations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((conv) => {
+      const proj = conv.projectId ? projects.find((p) => p.id === conv.projectId) : null;
+      return conv.title.toLowerCase().includes(q) || (proj?.title.toLowerCase().includes(q) ?? false);
+    });
+  }, [conversations, projects, searchQuery]);
 
   async function loadConversations() {
     setLoadingList(true);
@@ -99,6 +136,7 @@ export default function AiAssistant({
   function startNewChat() {
     setActiveId(null);
     setMessages([]);
+    setAttachedFiles([]);
     setError("");
   }
 
@@ -116,31 +154,95 @@ export default function AiAssistant({
     }
   }
 
+  function addFiles(incoming: FileList | File[]) {
+    setError("");
+    const next = [...attachedFiles];
+    for (const file of Array.from(incoming)) {
+      if (next.length >= 3) {
+        setError("Maksimal 3 file lampiran per pesan.");
+        break;
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        setError(`File "${file.name}" terlalu besar (maksimal 8 MB).`);
+        continue;
+      }
+      if (!next.some((f) => f.name === file.name && f.size === file.size)) {
+        next.push(file);
+      }
+    }
+    setAttachedFiles(next);
+  }
+
+  function removeFile(index: number) {
+    setAttachedFiles((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    if (!dragActive) setDragActive(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDragActive(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragActive(false);
+    if (event.dataTransfer.files?.length) {
+      addFiles(event.dataTransfer.files);
+    }
+  }
+
   async function sendMessage(textOverride?: string) {
     const text = (textOverride ?? input).trim();
-    if (!text || sending) return;
+    const filesToSend = textOverride ? [] : attachedFiles;
+    if ((!text && filesToSend.length === 0) || sending) return;
+
     setError("");
     setSending(true);
-    if (!textOverride) setInput("");
+    if (!textOverride) {
+      setInput("");
+      setAttachedFiles([]);
+    }
+
+    const optimisticContent =
+      filesToSend.length > 0
+        ? `${text ? `${text}\n\n` : ""}[Lampiran: ${filesToSend.map((f) => f.name).join(", ")}]`
+        : text;
 
     const optimisticUser: MessageItem = {
       id: `temp-${Date.now()}`,
       role: "user",
-      content: text,
+      content: optimisticContent,
       createdAt: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, optimisticUser]);
 
     try {
-      const res = await fetch("/api/admin/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          conversationId: activeId,
-          projectId: projectId || null,
-          message: text,
-        }),
-      });
+      let res: Response;
+      if (filesToSend.length > 0) {
+        const body = new FormData();
+        if (activeId) body.append("conversationId", activeId);
+        if (projectId) body.append("projectId", projectId);
+        body.append("message", text);
+        for (const file of filesToSend) {
+          body.append("files", file);
+        }
+        res = await fetch("/api/admin/ai/chat", { method: "POST", body });
+      } else {
+        res = await fetch("/api/admin/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            conversationId: activeId,
+            projectId: projectId || null,
+            message: text,
+          }),
+        });
+      }
+
       const data = (await res.json()) as {
         conversationId?: string;
         title?: string;
@@ -175,7 +277,7 @@ export default function AiAssistant({
         return [
           {
             id: data.conversationId!,
-            title: data.title ?? existing?.title ?? text.slice(0, 50),
+            title: data.title ?? existing?.title ?? (text || filesToSend[0]?.name || "Chat baru").slice(0, 50),
             projectId: data.projectId ?? (projectId || null),
             updatedAt: new Date().toISOString(),
             messageCount: (existing?.messageCount ?? 0) + 2,
@@ -185,6 +287,9 @@ export default function AiAssistant({
       });
     } catch (caught) {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticUser.id));
+      if (!textOverride && filesToSend.length > 0) {
+        setAttachedFiles(filesToSend);
+      }
       setError(caught instanceof Error ? caught.message : "Gagal menghubungi AI.");
     } finally {
       setSending(false);
@@ -254,27 +359,41 @@ export default function AiAssistant({
             </select>
           </label>
 
-          <div className="cms-ai-thread-label">SAVED CHATS ({conversations.length})</div>
+          <div className="cms-ai-thread-label">RIWAYAT CHAT ({conversations.length})</div>
+          {conversations.length > 3 && (
+            <input
+              type="search"
+              className="cms-ai-search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari riwayat chat…"
+              aria-label="Cari riwayat chat"
+            />
+          )}
           <div className="cms-ai-thread-list">
             {loadingList ? (
-              <div className="cms-ai-muted">Loading history…</div>
-            ) : conversations.length === 0 ? (
-              <div className="cms-ai-muted">Belum ada riwayat chat. Mulai pertanyaan pertamamu di sebelah kanan.</div>
+              <div className="cms-ai-muted">Memuat riwayat…</div>
+            ) : filteredConversations.length === 0 ? (
+              <div className="cms-ai-muted">
+                {searchQuery ? "Tidak ada riwayat chat yang cocok." : "Belum ada riwayat chat. Mulai pertanyaan pertamamu di sebelah kanan."}
+              </div>
             ) : (
-              conversations.map((conv) => {
+              filteredConversations.map((conv) => {
                 const proj = conv.projectId ? projects.find((p) => p.id === conv.projectId) : null;
                 return (
                   <div key={conv.id} className={`cms-ai-thread-item ${activeId === conv.id ? "is-active" : ""}`}>
                     <button type="button" className="cms-ai-thread-open" onClick={() => void openConversation(conv.id)}>
                       <strong>{conv.title}</strong>
-                      <small>{proj ? proj.title : "General"} · {conv.messageCount} msgs</small>
+                      <small>
+                        {proj ? proj.title : "General"} · {conv.messageCount} pesan · {formatChatDate(conv.updatedAt)}
+                      </small>
                     </button>
                     <button
                       type="button"
                       className="cms-ai-thread-del"
                       onClick={() => void deleteConversation(conv.id)}
-                      title="Delete chat"
-                      aria-label={`Delete ${conv.title}`}
+                      title="Hapus chat"
+                      aria-label={`Hapus ${conv.title}`}
                     >
                       ×
                     </button>
@@ -285,7 +404,12 @@ export default function AiAssistant({
           </div>
         </aside>
 
-        <section className="cms-card cms-ai-main">
+        <section
+          className={`cms-card cms-ai-main ${dragActive ? "is-drag-active" : ""}`}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           <div className="cms-ai-header">
             <div>
               <span className="cms-eyebrow">PRIVATE PROJECT CO-PILOT · GEMINI</span>
@@ -299,9 +423,9 @@ export default function AiAssistant({
               <div className="cms-ai-empty">Memuat percakapan…</div>
             ) : messages.length === 0 ? (
               <div className="cms-ai-empty">
-                <h3>Ada proyek yang sedang dikerjakan?</h3>
+                <h3>Ada proyek atau file yang ingin dibahas?</h3>
                 <p>
-                  Tanyakan soal arsitektur, debugging, pemecahan task, atau copywriting proyek. Riwayat chat otomatis tersimpan di Neon PostgreSQL.
+                  Tanyakan soal arsitektur, debugging, copywriting CMS, atau upload gambar, PDF, maupun file kode untuk langsung dianalisis. Semua riwayat tersimpan otomatis.
                 </p>
                 <div className="cms-ai-starters">
                   {starterPrompts.map((prompt) => (
@@ -315,7 +439,9 @@ export default function AiAssistant({
               messages.map((msg) => (
                 <div key={msg.id} className={`cms-ai-bubble ${msg.role === "user" ? "is-user" : "is-assistant"}`}>
                   <span className="cms-ai-bubble-role">{msg.role === "user" ? "You" : "Mahesa AI Agent"}</span>
-                  <div className="cms-ai-bubble-text">{msg.content}</div>
+                  <div className="cms-ai-bubble-text">
+                    {msg.role === "assistant" ? <AiMarkdown content={msg.content} /> : msg.content}
+                  </div>
                   {msg.cmsPatch && msg.patchSummary && msg.patchSummary.length > 0 && (
                     <div className="cms-ai-patch-card">
                       <div className="cms-ai-patch-info">
@@ -337,25 +463,75 @@ export default function AiAssistant({
             )}
             {sending && (
               <div className="cms-ai-bubble is-assistant">
-                <span className="cms-ai-bubble-role">Mahesa AI</span>
+                <span className="cms-ai-bubble-role">Mahesa AI Agent</span>
                 <div className="cms-ai-bubble-text">Sedang berpikir…</div>
               </div>
             )}
             <div ref={endRef} />
           </div>
 
-          <form className="cms-ai-composer" onSubmit={handleSubmit}>
-            <textarea
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Tulis pertanyaan tentang proyek, kode, arsitektur, atau ide… (Enter untuk kirim)"
-              disabled={sending}
-            />
-            <button type="submit" className="cms-primary-button" disabled={sending || !input.trim()}>
-              {sending ? "Sending…" : "Send →"}
-            </button>
+          <form className="cms-ai-composer-wrap" onSubmit={handleSubmit}>
+            {attachedFiles.length > 0 && (
+              <div className="cms-ai-attachments">
+                {attachedFiles.map((file, idx) => (
+                  <span key={`${file.name}-${file.size}`} className="cms-ai-attachment-chip">
+                    <span className="cms-ai-attachment-name">{file.name}</span>
+                    <small>{formatBytes(file.size)}</small>
+                    <button
+                      type="button"
+                      onClick={() => removeFile(idx)}
+                      aria-label={`Hapus lampiran ${file.name}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="cms-ai-composer">
+              <label
+                htmlFor={fileInputId}
+                className="cms-ai-attach-btn"
+                title="Upload gambar, PDF, atau file teks/kode (maks 3 file, 8 MB)"
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </label>
+              <input
+                id={fileInputId}
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.html,.css,.sql,.xml,.yaml,.yml,.py,.go,.php,.java"
+                style={{ display: "none" }}
+                disabled={sending}
+                onChange={(event) => {
+                  if (event.target.files?.length) addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <textarea
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Tulis pertanyaan atau lampirkan file (gambar/PDF/kode)… (Enter untuk kirim)"
+                disabled={sending}
+              />
+              <button
+                type="submit"
+                className="cms-primary-button"
+                disabled={sending || (!input.trim() && attachedFiles.length === 0)}
+              >
+                {sending ? "Sending…" : "Send →"}
+              </button>
+            </div>
           </form>
         </section>
       </div>

@@ -85,6 +85,31 @@ function validateContent(value: unknown): string | null {
       if (record.imageUrl !== undefined && record.imageUrl !== "" && !validMediaUrl(record.imageUrl)) return `Invalid image URL in ${key}[${index}].`;
     }
   }
+  if (content.certificates !== undefined) {
+    if (!Array.isArray(content.certificates) || content.certificates.length > 100) {
+      return "Invalid certificates collection.";
+    }
+    for (const [index, item] of (content.certificates as unknown[]).entries()) {
+      if (!item || typeof item !== "object") return `Invalid certificate item at position ${index + 1}.`;
+      const record = item as Record<string, unknown>;
+      if (typeof record.published !== "boolean") return `Certificate ${index + 1} needs a published status.`;
+      for (const field of ["id", "title", "issuer", "date"]) {
+        if (!isText(record[field], 500)) return `Invalid certificates[${index}].${field}.`;
+      }
+      if (record.credentialId !== undefined && !isText(record.credentialId, 300)) {
+        return `Invalid certificates[${index}].credentialId.`;
+      }
+      if (record.credentialUrl !== undefined && record.credentialUrl !== "" && !validHttpUrl(record.credentialUrl)) {
+        return `Invalid certificates[${index}].credentialUrl.`;
+      }
+      if (record.fileUrl !== undefined && record.fileUrl !== "" && !validMediaUrl(record.fileUrl)) {
+        return `Invalid certificates[${index}].fileUrl.`;
+      }
+      if (record.fileType !== undefined && record.fileType !== "image" && record.fileType !== "pdf") {
+        return `Invalid certificates[${index}].fileType.`;
+      }
+    }
+  }
   if (!Array.isArray(content.media) || content.media.length > 200) return "Invalid media collection.";
   for (const [index, item] of (content.media as unknown[]).entries()) {
     if (!item || typeof item !== "object") return `Invalid media item at position ${index + 1}.`;

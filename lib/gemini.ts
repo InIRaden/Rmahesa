@@ -5,6 +5,13 @@ export type ChatTurn = {
   content: string;
 };
 
+export type AiAttachment = {
+  name: string;
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
+};
+
 export type CmsPatch = {
   profile?: Partial<PortfolioContent["profile"]>;
   site?: Partial<PortfolioContent["site"]>;
@@ -38,6 +45,7 @@ export function buildAdminSystemPrompt(content: PortfolioContent, projectId?: st
   return [
     `You are Mahesa AI, an intelligent CMS Agent and engineering/product co-pilot inside ${content.profile.name}'s personal portfolio CMS.`,
     `Always reply in the same language the user writes (Indonesian or English). Be concise, practical, and helpful.`,
+    `WRITING STYLE: Write clean, well-structured answers with short paragraphs and crisp bullet points when listing items. Keep formatting tidy and avoid cluttering sentences with excessive bold or decorative symbols.`,
     ``,
     `CAPABILITIES:`,
     `1. Answer technical, architecture, debugging, product, or business questions.`,
@@ -109,6 +117,7 @@ export function buildPublicSystemPrompt(content: PortfolioContent) {
   return [
     `You are Mahesa AI, a friendly, helpful, and fast AI assistant on ${content.profile.name}'s personal portfolio website.`,
     `Reply in the same language the user writes (Indonesian or English). Keep answers clear, natural, helpful, and concise.`,
+    `WRITING STYLE: Use short, readable paragraphs and clean bullet points when helpful. Avoid cluttered or excessive formatting.`,
     ``,
     `HOW TO HELP VISITORS:`,
     `1. Answer any questions about ${content.profile.name}, his background, projects, ventures, skills, experience, and how to contact or collaborate with him (using the facts below).`,
@@ -165,11 +174,13 @@ export async function generateGeminiReply({
   systemPrompt,
   history,
   userMessage,
+  attachments = [],
   maxOutputTokens = 1400,
 }: {
   systemPrompt: string;
   history: ChatTurn[];
   userMessage: string;
+  attachments?: AiAttachment[];
   maxOutputTokens?: number;
 }): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -182,6 +193,23 @@ export async function generateGeminiReply({
     new Set([configured || "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"]),
   );
 
+  const userParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+  for (const file of attachments) {
+    if (file.dataBase64) {
+      userParts.push({
+        inlineData: {
+          mimeType: file.mimeType,
+          data: file.dataBase64,
+        },
+      });
+    } else if (file.textContent) {
+      userParts.push({
+        text: `[Attached File: ${file.name} (${file.mimeType})]\n${file.textContent}`,
+      });
+    }
+  }
+  userParts.push({ text: userMessage });
+
   const contents = [
     ...history.slice(-12).map((turn) => ({
       role: turn.role === "assistant" ? "model" : "user",
@@ -189,7 +217,7 @@ export async function generateGeminiReply({
     })),
     {
       role: "user",
-      parts: [{ text: userMessage }],
+      parts: userParts,
     },
   ];
 
