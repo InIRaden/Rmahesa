@@ -246,7 +246,26 @@ export async function fetchExternalUrlContexts(message: string): Promise<AiAttac
           "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
         },
       });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        const isLinkedIn = safeUrl.hostname.toLowerCase().includes("linkedin.com");
+        results.push({
+          name: `status:${safeUrl.toString()}`,
+          mimeType: "text/plain",
+          textContent: isLinkedIn
+            ? `URL ${safeUrl.toString()} memblokir akses otomatis server (HTTP ${res.status} / LinkedIn Authwall). Jelaskan singkat bahwa LinkedIn mewajibkan login sehingga tidak bisa dibaca otomatis lewat URL, lalu sarankan cara 1 klik: buka profil LinkedIn -> More -> Save to PDF -> upload PDF lewat tombol klip (📎) di chat ini agar langsung diimpor ke CMS.`
+            : `URL ${safeUrl.toString()} mengembalikan HTTP ${res.status} sehingga isinya tidak dapat diambil langsung oleh server.`,
+        });
+        continue;
+      }
+      const finalUrlLower = (res.url || "").toLowerCase();
+      if (finalUrlLower.includes("/authwall") || finalUrlLower.includes("/login") || finalUrlLower.includes("/checkpoint")) {
+        results.push({
+          name: `status:${safeUrl.toString()}`,
+          mimeType: "text/plain",
+          textContent: `URL ${safeUrl.toString()} dialihkan ke halaman login/authwall (${res.url}) sehingga kontennya tidak terbuka untuk publik. Sarankan pengguna mengunggah file PDF/screenshot (untuk LinkedIn: More -> Save to PDF lalu upload lewat tombol 📎) agar AI bisa langsung memproses dan menerapkannya ke CMS.`,
+        });
+        continue;
+      }
       const contentType = (res.headers.get("content-type") ?? "text/plain").split(";")[0].trim().toLowerCase();
 
       // Direct PDF or image URL -> pass directly as multimodal inlineData
@@ -289,6 +308,8 @@ export type CmsPatch = {
   addSkills?: PortfolioContent["skills"];
   journey?: PortfolioContent["journey"];
   addJourney?: PortfolioContent["journey"];
+  certificates?: PortfolioContent["certificates"];
+  addCertificates?: PortfolioContent["certificates"];
 };
 
 export function isGeminiConfigured() {
@@ -326,6 +347,7 @@ export function buildAdminSystemPrompt(content: PortfolioContent, projectId?: st
     `  "addVentures": [ { "code": "VENTURE / 03", "name": "...", "category": "...", "description": "...", "focus": ["..."], "mark": "ABC", "published": true } ],`,
     `  "addSkills": [ { "group": "...", "items": ["..."], "published": true } ],`,
     `  "addJourney": [ { "date": "2026", "title": "...", "organization": "...", "description": "...", "type": "Experience"|"Education"|"Exploration", "published": true } ],`,
+    `  "addCertificates": [ { "id": "cert-slug", "title": "...", "issuer": "...", "date": "2026", "credentialId": "", "credentialUrl": "", "published": true } ],`,
     `  "skills": [ ...use ONLY when replacing the full skills list... ],`,
     `  "projects": [ ...use ONLY when editing/replacing the full projects list... ],`,
     `  "ventures": [ ...use ONLY when editing/replacing the full ventures list... ],`,
@@ -429,6 +451,8 @@ export function extractCmsPatch(rawText: string): {
     if (Array.isArray(parsed.skills) && parsed.skills.length > 0) summary.push(`Skills (${parsed.skills.length})`);
     if (Array.isArray(parsed.addJourney) && parsed.addJourney.length > 0) summary.push(`+${parsed.addJourney.length} Experience`);
     if (Array.isArray(parsed.journey) && parsed.journey.length > 0) summary.push(`Experience (${parsed.journey.length})`);
+    if (Array.isArray(parsed.addCertificates) && parsed.addCertificates.length > 0) summary.push(`+${parsed.addCertificates.length} Certificate`);
+    if (Array.isArray(parsed.certificates) && parsed.certificates.length > 0) summary.push(`Certificates (${parsed.certificates.length})`);
 
     if (summary.length === 0) return { cleanReply, patch: null, summary: [] };
     return { cleanReply, patch: parsed, summary };

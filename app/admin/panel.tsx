@@ -364,6 +364,11 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
         : patch.addJourney
           ? [...draft.journey, ...patch.addJourney]
           : draft.journey,
+      certificates: patch.certificates
+        ? patch.certificates
+        : patch.addCertificates
+          ? [...(draft.certificates ?? []), ...patch.addCertificates]
+          : (draft.certificates ?? []),
     };
 
     setDraft(nextDraft);
