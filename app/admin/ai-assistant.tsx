@@ -3,8 +3,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, KeyboardEvent } from "react";
 import AiMarkdown from "@/app/ai-markdown";
-import type { CmsPatch } from "@/lib/gemini";
+import type { AiModelOption, CmsPatch } from "@/lib/gemini";
 import type { PortfolioContent } from "@/src/content";
+
+const MODEL_STORAGE_KEY = "mahesa-admin-ai-model-v1";
+const FALLBACK_MODELS: AiModelOption[] = [
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · Reasoning & Coding", tier: "pro" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · Cepat & Seimbang", tier: "flash" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite · Ringan", tier: "lite" },
+];
 
 type ConversationSummary = {
   id: string;
@@ -19,6 +26,7 @@ type MessageItem = {
   role: string;
   content: string;
   createdAt: string;
+  usedModel?: string;
   cmsPatch?: CmsPatch | null;
   patchSummary?: string[];
   applied?: boolean;
@@ -63,6 +71,9 @@ export default function AiAssistant({
 }) {
   const fileInputId = useId();
   const [configured, setConfigured] = useState(true);
+  const [models, setModels] = useState<AiModelOption[]>(FALLBACK_MODELS);
+  const [selectedModel, setSelectedModel] = useState<string>(FALLBACK_MODELS[0].id);
+  const [enableWebTools, setEnableWebTools] = useState<boolean>(true);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -78,6 +89,8 @@ export default function AiAssistant({
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const saved = window.localStorage.getItem(MODEL_STORAGE_KEY);
+    if (saved) setSelectedModel(saved);
     void loadConversations();
   }, []);
 
@@ -100,11 +113,19 @@ export default function AiAssistant({
       const res = await fetch("/api/admin/ai/conversations");
       const data = (await res.json()) as {
         configured?: boolean;
+        models?: AiModelOption[];
         conversations?: ConversationSummary[];
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Gagal memuat riwayat chat.");
       setConfigured(data.configured !== false);
+      if (Array.isArray(data.models) && data.models.length > 0) {
+        setModels(data.models);
+        setSelectedModel((current) => {
+          if (data.models!.some((m) => m.id === current)) return current;
+          return data.models![0].id;
+        });
+      }
       setConversations(data.conversations ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Gagal memuat riwayat chat.");
@@ -226,6 +247,8 @@ export default function AiAssistant({
         const body = new FormData();
         if (activeId) body.append("conversationId", activeId);
         if (projectId) body.append("projectId", projectId);
+        if (selectedModel) body.append("model", selectedModel);
+        body.append("enableWebTools", String(enableWebTools));
         body.append("message", text);
         for (const file of filesToSend) {
           body.append("files", file);
@@ -238,6 +261,8 @@ export default function AiAssistant({
           body: JSON.stringify({
             conversationId: activeId,
             projectId: projectId || null,
+            model: selectedModel || null,
+            enableWebTools,
             message: text,
           }),
         });
@@ -247,6 +272,7 @@ export default function AiAssistant({
         conversationId?: string;
         title?: string;
         projectId?: string | null;
+        usedModel?: string;
         userMessage?: MessageItem;
         assistantMessage?: MessageItem;
         cmsPatch?: CmsPatch | null;
@@ -259,6 +285,7 @@ export default function AiAssistant({
 
       const enrichedAssistant: MessageItem = {
         ...data.assistantMessage,
+        usedModel: data.usedModel,
         cmsPatch: data.cmsPatch ?? null,
         patchSummary: data.patchSummary ?? [],
         applied: false,
@@ -347,7 +374,33 @@ export default function AiAssistant({
             ＋ New chat
           </button>
 
-          <label className="cms-field" style={{ marginTop: 14 }}>
+          <label className="cms-field" style={{ marginTop: 12 }}>
+            <span>AI Model</span>
+            <select
+              value={selectedModel}
+              onChange={(e) => {
+                setSelectedModel(e.target.value);
+                window.localStorage.setItem(MODEL_STORAGE_KEY, e.target.value);
+              }}
+            >
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="cms-ai-web-toggle">
+            <input
+              type="checkbox"
+              checked={enableWebTools}
+              onChange={(e) => setEnableWebTools(e.target.checked)}
+            />
+            <span>Akses Link &amp; Web Search</span>
+          </label>
+
+          <label className="cms-field" style={{ marginTop: 10 }}>
             <span>Focus project context</span>
             <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               <option value="">General (all portfolio context)</option>
@@ -415,7 +468,11 @@ export default function AiAssistant({
               <span className="cms-eyebrow">PRIVATE PROJECT CO-PILOT · GEMINI</span>
               <h2>{activeProject ? `Focus: ${activeProject.title}` : "Mahesa AI Assistant"}</h2>
             </div>
-            {activeProject && <span className="cms-ai-context-pill">{activeProject.stack.slice(0, 3).join(" · ")}</span>}
+            <div className="cms-ai-header-badges">
+              <span className="cms-ai-context-pill">{selectedModel}</span>
+              {enableWebTools && <span className="cms-ai-web-pill">Web &amp; Link ON</span>}
+              {activeProject && <span className="cms-ai-context-pill">{activeProject.stack.slice(0, 2).join(" · ")}</span>}
+            </div>
           </div>
 
           <div className="cms-ai-messages">
@@ -438,7 +495,9 @@ export default function AiAssistant({
             ) : (
               messages.map((msg) => (
                 <div key={msg.id} className={`cms-ai-bubble ${msg.role === "user" ? "is-user" : "is-assistant"}`}>
-                  <span className="cms-ai-bubble-role">{msg.role === "user" ? "You" : "Mahesa AI Agent"}</span>
+                  <span className="cms-ai-bubble-role">
+                    {msg.role === "user" ? "You" : `Mahesa AI Agent${msg.usedModel ? ` · ${msg.usedModel}` : ""}`}
+                  </span>
                   <div className="cms-ai-bubble-text">
                     {msg.role === "assistant" ? <AiMarkdown content={msg.content} /> : msg.content}
                   </div>

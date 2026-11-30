@@ -12,6 +12,184 @@ export type AiAttachment = {
   textContent?: string;
 };
 
+export type AiModelOption = {
+  id: string;
+  label: string;
+  tier: "pro" | "flash" | "lite";
+};
+
+export const DEFAULT_ADMIN_AI_MODELS: AiModelOption[] = [
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · Reasoning & Coding", tier: "pro" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · Cepat & Seimbang", tier: "flash" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite · Ringan", tier: "lite" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite · Fast", tier: "lite" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash · Latest", tier: "flash" },
+];
+
+let cachedModels: { expiresAt: number; models: AiModelOption[] } | null = null;
+
+function inferModelTier(id: string): "pro" | "flash" | "lite" {
+  const lower = id.toLowerCase();
+  if (lower.includes("pro") || lower.includes("ultra") || lower.includes("carbon")) return "pro";
+  if (lower.includes("lite")) return "lite";
+  return "flash";
+}
+
+export async function listAvailableGeminiModels(): Promise<AiModelOption[]> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const configured = process.env.GEMINI_MODEL?.trim();
+  const baseList = configured && !DEFAULT_ADMIN_AI_MODELS.some((m) => m.id === configured)
+    ? [{ id: configured, label: `${configured} · Configured (.env)`, tier: inferModelTier(configured) }, ...DEFAULT_ADMIN_AI_MODELS]
+    : [...DEFAULT_ADMIN_AI_MODELS];
+
+  if (!apiKey) return baseList;
+  if (cachedModels && cachedModels.expiresAt > Date.now()) {
+    return cachedModels.models;
+  }
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`,
+      { signal: AbortSignal.timeout(5000) },
+    );
+    if (!res.ok) return baseList;
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        displayName?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+
+    const discovered: AiModelOption[] = [];
+    for (const item of data.models ?? []) {
+      const rawName = item.name ?? "";
+      if (!rawName.startsWith("models/gemini-")) continue;
+      if (!item.supportedGenerationMethods?.includes("generateContent")) continue;
+      const id = rawName.replace(/^models\//, "");
+      if (/(embedding|imagen|veo|tts|audio|live|robotics|computer-use|image-generation)/i.test(id)) continue;
+      const label = item.displayName ? `${item.displayName} (${id})` : id;
+      discovered.push({ id, label, tier: inferModelTier(id) });
+    }
+
+    if (discovered.length === 0) return baseList;
+
+    // Sort discovered: newest version & pro first
+    discovered.sort((a, b) => {
+      const tierRank = { pro: 0, flash: 1, lite: 2 };
+      const verA = Number(a.id.match(/gemini-(\d+(?:\.\d+)?)/i)?.[1] ?? 0);
+      const verB = Number(b.id.match(/gemini-(\d+(?:\.\d+)?)/i)?.[1] ?? 0);
+      if (verB !== verA) return verB - verA;
+      return tierRank[a.tier] - tierRank[b.tier];
+    });
+
+    // Deduplicate while keeping configured first if present
+    const seen = new Set<string>();
+    const merged: AiModelOption[] = [];
+    if (configured) {
+      const match = discovered.find((m) => m.id === configured);
+      if (match) {
+        seen.add(match.id);
+        merged.push(match);
+      }
+    }
+    for (const item of discovered) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+
+    const result = merged.slice(0, 18);
+    cachedModels = { expiresAt: Date.now() + 10 * 60 * 1000, models: result };
+    return result;
+  } catch {
+    return baseList;
+  }
+}
+
+function isSafeExternalUrl(raw: string): URL | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^0\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function stripHtmlToText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|li|tr|br|section|article)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export async function fetchExternalUrlContexts(message: string): Promise<AiAttachment[]> {
+  const matches = message.match(/https?:\/\/[^\s<>"{}|\\^`[\])]+/gi);
+  if (!matches || matches.length === 0) return [];
+
+  const uniqueUrls = Array.from(new Set(matches.map((u) => u.replace(/[.,;:!?]+$/, "")))).slice(0, 2);
+  const results: AiAttachment[] = [];
+
+  for (const rawUrl of uniqueUrls) {
+    const safeUrl = isSafeExternalUrl(rawUrl);
+    if (!safeUrl) continue;
+    try {
+      const res = await fetch(safeUrl.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; MahesaPortfolioAI/1.0)",
+          Accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
+        },
+      });
+      if (!res.ok) continue;
+      const contentType = res.headers.get("content-type") ?? "text/plain";
+      const rawText = (await res.text()).slice(0, 150_000);
+      const cleaned = contentType.includes("html") ? stripHtmlToText(rawText) : rawText.trim();
+      if (!cleaned) continue;
+      results.push({
+        name: safeUrl.toString(),
+        mimeType: contentType.split(";")[0] || "text/plain",
+        textContent: cleaned.slice(0, 10_000),
+      });
+    } catch {
+      // Ignore unreachable external URLs; Gemini url_context/google_search can still attempt
+    }
+  }
+
+  return results;
+}
+
 export type CmsPatch = {
   profile?: Partial<PortfolioContent["profile"]>;
   site?: Partial<PortfolioContent["site"]>;
@@ -170,27 +348,45 @@ export function extractCmsPatch(rawText: string): {
   }
 }
 
-export async function generateGeminiReply({
+export async function generateGeminiReplyWithMeta({
   systemPrompt,
   history,
   userMessage,
   attachments = [],
+  model: requestedModel,
+  enableWebTools = false,
   maxOutputTokens = 1400,
 }: {
   systemPrompt: string;
   history: ChatTurn[];
   userMessage: string;
   attachments?: AiAttachment[];
+  model?: string | null;
+  enableWebTools?: boolean;
   maxOutputTokens?: number;
-}): Promise<string> {
+}): Promise<{ text: string; usedModel: string }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY belum diisi di file .env. Dapatkan API key gratis di https://aistudio.google.com/apikey lalu restart server.");
   }
 
+  const cleanRequested =
+    typeof requestedModel === "string" && /^[a-zA-Z0-9._-]{3,80}$/.test(requestedModel.trim())
+      ? requestedModel.trim()
+      : null;
   const configured = process.env.GEMINI_MODEL?.trim();
   const candidates = Array.from(
-    new Set([configured || "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"]),
+    new Set(
+      [
+        cleanRequested,
+        configured,
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.8-flash",
+      ].filter((m): m is string => Boolean(m)),
+    ),
   );
 
   const userParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
@@ -204,7 +400,7 @@ export async function generateGeminiReply({
       });
     } else if (file.textContent) {
       userParts.push({
-        text: `[Attached File: ${file.name} (${file.mimeType})]\n${file.textContent}`,
+        text: `[Attached Context: ${file.name} (${file.mimeType})]\n${file.textContent}`,
       });
     }
   }
@@ -225,43 +421,64 @@ export async function generateGeminiReply({
 
   for (const model of candidates) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(18000),
-        body: JSON.stringify({
+    const toolAttempts: Array<Array<Record<string, unknown>> | undefined> = enableWebTools
+      ? [[{ url_context: {} }, { google_search: {} }], [{ google_search: {} }], undefined]
+      : [undefined];
+
+    for (const tools of toolAttempts) {
+      try {
+        const bodyPayload: Record<string, unknown> = {
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
           generationConfig: {
             temperature: 0.6,
             maxOutputTokens,
           },
-        }),
-      });
+        };
+        if (tools) {
+          bodyPayload.tools = tools;
+        }
 
-      const payload = (await response.json().catch(() => ({}))) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        error?: { message?: string };
-      };
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify(bodyPayload),
+        });
 
-      if (!response.ok) {
-        lastError = payload.error?.message || `Gemini API error (${response.status})`;
-        if ([404, 429, 500, 503].includes(response.status)) continue;
-        throw new Error(lastError);
+        const payload = (await response.json().catch(() => ({}))) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          error?: { message?: string };
+        };
+
+        if (!response.ok) {
+          lastError = payload.error?.message || `Gemini API error (${response.status})`;
+          // If this model doesn't support a specific tool (HTTP 400), retry without that tool
+          if (response.status === 400 && tools) continue;
+          if ([404, 429, 500, 503].includes(response.status)) break;
+          throw new Error(lastError);
+        }
+
+        const text = payload.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text ?? "")
+          .join("")
+          .trim();
+
+        if (text) return { text, usedModel: model };
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : lastError;
+        if (tools) continue;
+        break;
       }
-
-      const text = payload.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text ?? "")
-        .join("")
-        .trim();
-
-      if (text) return text;
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : lastError;
-      continue;
     }
   }
 
   throw new Error(lastError);
+}
+
+export async function generateGeminiReply(
+  params: Parameters<typeof generateGeminiReplyWithMeta>[0],
+): Promise<string> {
+  const { text } = await generateGeminiReplyWithMeta(params);
+  return text;
 }

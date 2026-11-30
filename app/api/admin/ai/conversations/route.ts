@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
-import { isGeminiConfigured } from "@/lib/gemini";
+import { isGeminiConfigured, listAvailableGeminiModels } from "@/lib/gemini";
 import { prisma } from "@/lib/prisma";
 import { assertSameOrigin } from "@/lib/security";
 
@@ -11,19 +11,23 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
   try {
-    const conversations = await prisma.aiConversation.findMany({
-      orderBy: { updatedAt: "desc" },
-      take: 50,
-      select: {
-        id: true,
-        title: true,
-        projectId: true,
-        updatedAt: true,
-        _count: { select: { messages: true } },
-      },
-    });
+    const [conversations, models] = await Promise.all([
+      prisma.aiConversation.findMany({
+        orderBy: { updatedAt: "desc" },
+        take: 50,
+        select: {
+          id: true,
+          title: true,
+          projectId: true,
+          updatedAt: true,
+          _count: { select: { messages: true } },
+        },
+      }),
+      listAvailableGeminiModels(),
+    ]);
     return NextResponse.json({
       configured: isGeminiConfigured(),
+      models,
       conversations: conversations.map((item) => ({
         id: item.id,
         title: item.title,

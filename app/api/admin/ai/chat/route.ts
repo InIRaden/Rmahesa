@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { getDraftContent } from "@/lib/content-store";
-import { buildAdminSystemPrompt, extractCmsPatch, generateGeminiReply, type AiAttachment, type ChatTurn } from "@/lib/gemini";
+import {
+  buildAdminSystemPrompt,
+  extractCmsPatch,
+  fetchExternalUrlContexts,
+  generateGeminiReplyWithMeta,
+  type AiAttachment,
+  type ChatTurn,
+} from "@/lib/gemini";
 import { prisma } from "@/lib/prisma";
 import { assertSameOrigin } from "@/lib/security";
 
@@ -40,6 +47,8 @@ export async function POST(request: Request) {
 
   let rawConversationId: string | null = null;
   let rawProjectId: string | null | undefined = undefined;
+  let requestedModel: string | null = null;
+  let enableWebTools = true;
   let message = "";
   const attachments: AiAttachment[] = [];
 
@@ -51,6 +60,10 @@ export async function POST(request: Request) {
       rawConversationId = typeof convVal === "string" && convVal.trim() ? convVal.trim() : null;
       const projVal = formData.get("projectId");
       rawProjectId = typeof projVal === "string" ? projVal : undefined;
+      const modelVal = formData.get("model");
+      requestedModel = typeof modelVal === "string" && modelVal.trim() ? modelVal.trim() : null;
+      const webVal = formData.get("enableWebTools");
+      if (typeof webVal === "string") enableWebTools = webVal !== "false";
       message = String(formData.get("message") ?? "").trim();
 
       const files = formData.getAll("files").filter((entry): entry is File => entry instanceof File && entry.size > 0);
@@ -87,9 +100,17 @@ export async function POST(request: Request) {
         }
       }
     } else {
-      const body = (await request.json()) as { conversationId?: string | null; projectId?: string | null; message?: string };
+      const body = (await request.json()) as {
+        conversationId?: string | null;
+        projectId?: string | null;
+        model?: string | null;
+        enableWebTools?: boolean;
+        message?: string;
+      };
       rawConversationId = typeof body.conversationId === "string" ? body.conversationId : null;
       rawProjectId = body.projectId;
+      requestedModel = typeof body.model === "string" && body.model.trim() ? body.model.trim() : null;
+      if (typeof body.enableWebTools === "boolean") enableWebTools = body.enableWebTools;
       message = body.message?.trim() ?? "";
     }
   } catch {
@@ -154,11 +175,16 @@ export async function POST(request: Request) {
       content: m.content,
     }));
 
-    const rawReply = await generateGeminiReply({
+    const urlContexts = enableWebTools ? await fetchExternalUrlContexts(promptMessage) : [];
+    const allAttachments = [...attachments, ...urlContexts];
+
+    const { text: rawReply, usedModel } = await generateGeminiReplyWithMeta({
       systemPrompt,
       history,
       userMessage: promptMessage,
-      attachments,
+      attachments: allAttachments,
+      model: requestedModel,
+      enableWebTools,
       maxOutputTokens: 2048,
     });
 
@@ -189,6 +215,7 @@ export async function POST(request: Request) {
       conversationId: conversation.id,
       title: nextTitle,
       projectId: conversation.projectId,
+      usedModel,
       userMessage,
       assistantMessage,
       cmsPatch: patch,
