@@ -749,6 +749,13 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
                     onChange={(value) => updateDraft((current) => ({ ...current, profile: { ...current.profile, email: value } }))}
                   />
                   <Field
+                    label="WhatsApp / Phone"
+                    value={draft.profile.whatsapp ?? ""}
+                    placeholder="+62 812-3456-7890"
+                    hint="Shown in Contact section with direct WhatsApp link"
+                    onChange={(value) => updateDraft((current) => ({ ...current, profile: { ...current.profile, whatsapp: value } }))}
+                  />
+                  <Field
                     label="LinkedIn URL"
                     value={draft.profile.linkedin}
                     placeholder="https://linkedin.com/in/..."

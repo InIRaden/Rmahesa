@@ -1,11 +1,70 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import type { PortfolioContent, ProjectCategory } from "@/src/content";
 import PublicAiWidget from "./public-ai-widget";
 
 type Project = PortfolioContent["projects"][number];
+
+const navItems = [
+  ["Home", "home", "/"],
+  ["Skills", "capabilities", "/skills"],
+  ["About", "about", "/about"],
+  ["Portfolio", "works", "/portfolio"],
+  ["Ventures", "ventures", "/ventures"],
+  ["Journey", "journey", "/journey"],
+  ["Contact", "contact", "/contact"],
+] as const;
+
+type SectionId = (typeof navItems)[number][1];
+
+const sectionToPath: Record<SectionId, string> = {
+  home: "/",
+  capabilities: "/skills",
+  about: "/about",
+  works: "/portfolio",
+  ventures: "/ventures",
+  journey: "/journey",
+  contact: "/contact",
+};
+
+const pathToSection: Record<string, SectionId> = {
+  "/": "home",
+  "/home": "home",
+  "/skills": "capabilities",
+  "/capabilities": "capabilities",
+  "/about": "about",
+  "/portfolio": "works",
+  "/works": "works",
+  "/ventures": "ventures",
+  "/journey": "journey",
+  "/contact": "contact",
+};
+
+function resolveSectionFromHash(hash: string): SectionId | null {
+  const cleaned = hash.replace(/^#\/?/, "").trim().toLowerCase();
+  if (!cleaned) return null;
+  return pathToSection[`/${cleaned}`] ?? null;
+}
+
+function buildWhatsAppHref(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  const normalized = digits.startsWith("0") ? `62${digits.slice(1)}` : digits;
+  return `https://wa.me/${normalized}`;
+}
+
+function formatSocialDisplay(url: string, fallback: string): string {
+  if (!url.trim()) return fallback;
+  try {
+    const parsed = new URL(url);
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.hostname.replace(/^www\./, "")}${cleanPath}`;
+  } catch {
+    return url.trim();
+  }
+}
 
 function ArrowRight({ size = 16 }: { size?: number }) {
   return (
@@ -15,11 +74,54 @@ function ArrowRight({ size = 16 }: { size?: number }) {
   );
 }
 
+function ExternalArrowIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M7 17 17 7m0 0H9m8 0v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function MailIcon({ size = 15 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.7" />
       <path d="m4 7 8 6 8-6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function WhatsAppIcon({ size = 17 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true">
+      <path
+        d="M20 11.5a8 8 0 0 1-11.8 7.04L4 20l1.52-3.98A8 8 0 1 1 20 11.5Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9.4 9.2c.2-.45.42-.46.63-.47h.54c.18 0 .44.07.67.55.23.48.77 1.65.84 1.77.07.12.11.27.02.43-.09.16-.14.27-.27.41-.14.15-.29.33-.41.44-.14.13-.28.27-.12.53.16.26.72 1.18 1.54 1.91 1.06.94 1.95 1.24 2.22 1.38.27.14.43.12.59-.07.16-.18.68-.79.86-1.06.18-.27.36-.23.61-.14.25.09 1.58.75 1.85.88.27.14.45.2.52.32.07.12.07.68-.16 1.34-.23.66-1.36 1.27-1.9 1.34-.48.07-1.1.1-1.78-.12-.41-.13-.95-.31-1.63-.61-2.86-1.24-4.73-4.13-4.87-4.32-.14-.19-1.16-1.54-1.16-2.94 0-1.4.73-2.09.99-2.37Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function CopyIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CheckIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -80,28 +182,31 @@ function SkillIcon({ index }: { index: number }) {
   return icons[index % icons.length];
 }
 
-const navItems = [
-  ["Home", "home"],
-  ["Skills", "capabilities"],
-  ["About", "about"],
-  ["Portfolio", "works"],
-  ["Ventures", "ventures"],
-  ["Journey", "journey"],
-  ["Contact", "contact"],
-] as const;
-
 const filters: ProjectCategory[] = ["All", "Product", "Engineering", "Business"];
 
 export default function PortfolioClient({ content, preview = false }: { content: PortfolioContent; preview?: boolean }) {
   const { journey, profile, projects, skills, ventures, site } = content;
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<SectionId>("home");
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [expandedSkills, setExpandedSkills] = useState<Record<string, boolean>>({});
+  const [copiedContact, setCopiedContact] = useState<"whatsapp" | "email" | null>(null);
   const [activeFilter, setActiveFilter] = useState<ProjectCategory>("All");
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [formNotice, setFormNotice] = useState("");
   const [formError, setFormError] = useState("");
   const [sendingContact, setSendingContact] = useState(false);
   const [currentYear, setCurrentYear] = useState("2026");
+
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const manualScrollLockUntilRef = useRef(0);
+  const activeSectionRef = useRef<SectionId>("home");
+
+  useEffect(() => {
+    activeSectionRef.current = activeSection;
+  }, [activeSection]);
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("mahesa-theme-v2");
@@ -113,6 +218,155 @@ export default function PortfolioClient({ content, preview = false }: { content:
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem("mahesa-theme-v2", theme);
   }, [theme]);
+
+  const scrollToSectionElement = useCallback((sectionId: SectionId, behavior: ScrollBehavior = "smooth") => {
+    if (sectionId === "home") {
+      window.scrollTo({ top: 0, behavior });
+      return;
+    }
+    const target = document.getElementById(sectionId);
+    if (target) {
+      target.scrollIntoView({ behavior, block: "start" });
+    }
+  }, []);
+
+  const syncCleanUrl = useCallback(
+    (sectionId: SectionId, mode: "push" | "replace") => {
+      if (preview) return;
+      const targetPath = sectionToPath[sectionId];
+      if (window.location.pathname === targetPath && !window.location.hash) return;
+      if (mode === "push") {
+        window.history.pushState({ section: sectionId }, "", targetPath);
+      } else {
+        window.history.replaceState({ section: sectionId }, "", targetPath);
+      }
+    },
+    [preview],
+  );
+
+  const navigateToSection = useCallback(
+    (sectionId: SectionId, event?: MouseEvent<HTMLAnchorElement>) => {
+      if (event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+          return;
+        }
+        event.preventDefault();
+      }
+      setMenuOpen(false);
+      setActiveSection(sectionId);
+      manualScrollLockUntilRef.current = Date.now() + 750;
+      scrollToSectionElement(sectionId, "smooth");
+      syncCleanUrl(sectionId, "push");
+    },
+    [scrollToSectionElement, syncCleanUrl],
+  );
+
+  // Resolve initial clean path or legacy hash URL on mount & handle browser Back/Forward
+  useEffect(() => {
+    const hashSection = resolveSectionFromHash(window.location.hash);
+    const pathSection = preview ? null : (pathToSection[window.location.pathname.toLowerCase()] ?? null);
+    const initialSection = hashSection ?? pathSection;
+
+    if (initialSection) {
+      setActiveSection(initialSection);
+      if (initialSection !== "home") {
+        manualScrollLockUntilRef.current = Date.now() + 700;
+        window.requestAnimationFrame(() => {
+          scrollToSectionElement(initialSection, "auto");
+        });
+      }
+      if (!preview && (hashSection || window.location.hash)) {
+        syncCleanUrl(initialSection, "replace");
+      }
+    }
+
+    const onPopState = () => {
+      if (preview) return;
+      const nextSection = pathToSection[window.location.pathname.toLowerCase()] ?? "home";
+      setActiveSection(nextSection);
+      manualScrollLockUntilRef.current = Date.now() + 750;
+      scrollToSectionElement(nextSection, "smooth");
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [preview, scrollToSectionElement, syncCleanUrl]);
+
+  // Scroll-spy, sticky header elevation, and reading progress bar
+  useEffect(() => {
+    let rafId = 0;
+
+    const updateScrollState = () => {
+      rafId = 0;
+      const scrollY = window.scrollY;
+      setIsScrolled(scrollY > 16);
+
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      setScrollProgress(Math.min(100, Math.max(0, (scrollY / maxScroll) * 100)));
+
+      if (Date.now() < manualScrollLockUntilRef.current) return;
+
+      let detected: SectionId = "home";
+      if (scrollY < 80) {
+        detected = "home";
+      } else if (window.innerHeight + scrollY >= document.documentElement.scrollHeight - 48) {
+        detected = "contact";
+      } else {
+        const activationOffset = 148;
+        for (const [, id] of navItems) {
+          const element = document.getElementById(id);
+          if (!element) continue;
+          const rect = element.getBoundingClientRect();
+          if (rect.top <= activationOffset) {
+            detected = id;
+          }
+        }
+      }
+
+      if (detected !== activeSectionRef.current) {
+        setActiveSection(detected);
+        syncCleanUrl(detected, "replace");
+      }
+    };
+
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateScrollState);
+    };
+
+    updateScrollState();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [syncCleanUrl]);
+
+  // Close mobile menu on Escape, outside click, or desktop resize
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onResize = () => {
+      if (window.innerWidth > 860) setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!selectedProject) return;
@@ -126,6 +380,33 @@ export default function PortfolioClient({ content, preview = false }: { content:
       document.body.style.overflow = "";
     };
   }, [selectedProject]);
+
+  function toggleSkillGroup(group: string) {
+    setExpandedSkills((prev) => ({
+      ...prev,
+      [group]: !prev[group],
+    }));
+  }
+
+  async function handleCopyContact(kind: "whatsapp" | "email", value: string) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedContact(kind);
+      window.setTimeout(() => {
+        setCopiedContact((current) => (current === kind ? null : current));
+      }, 2000);
+    } catch {
+      // Fallback ignored if clipboard permission is blocked
+    }
+  }
+
+  function focusContactForm() {
+    const input = document.getElementById("contact-name") as HTMLInputElement | null;
+    if (input) {
+      input.focus({ preventScroll: false });
+    }
+  }
 
   const publicProjects = useMemo(
     () => (preview ? projects : projects.filter((project) => project.published !== false)),
@@ -158,6 +439,12 @@ export default function PortfolioClient({ content, preview = false }: { content:
   const logoSrc = profile.logoUrl || "/images/logo-rm.jpg";
   const heroPhotoSrc = profile.heroImageUrl || "/images/hero-portrait.jpg";
   const aboutPhotoSrc = profile.aboutImageUrl || "/images/about-portrait.jpg";
+
+  const whatsappRaw = (profile.whatsapp ?? "").trim();
+  const whatsappHref = buildWhatsAppHref(whatsappRaw);
+  const linkedinUrl = profile.linkedin.trim();
+  const githubUrl = profile.github.trim();
+  const emailAddress = profile.email.trim();
 
   async function handleContactSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,9 +489,17 @@ export default function PortfolioClient({ content, preview = false }: { content:
       )}
 
       {/* Navigation */}
-      <div className="header-wrap">
+      <div ref={headerRef} className={`header-wrap ${isScrolled ? "is-scrolled" : ""}`}>
+        <div className="scroll-progress-bar" aria-hidden="true">
+          <span style={{ width: `${scrollProgress}%` }} />
+        </div>
         <header className="site-header">
-          <a className="brand" href="#home" aria-label={`${profile.name}, back to top`}>
+          <a
+            className="brand"
+            href={sectionToPath.home}
+            onClick={(event) => navigateToSection("home", event)}
+            aria-label={`${profile.name}, back to top`}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="brand-logo" src={logoSrc} alt="RM Logo" width={38} height={38} />
             <span className="brand-text">
@@ -214,12 +509,13 @@ export default function PortfolioClient({ content, preview = false }: { content:
           </a>
 
           <nav className={`desktop-nav ${menuOpen ? "nav-open" : ""}`} aria-label="Main navigation">
-            {navItems.map(([label, id], index) => (
+            {navItems.map(([label, id, path]) => (
               <a
                 key={id}
-                href={`#${id}`}
-                className={index === 0 ? "nav-active" : undefined}
-                onClick={() => setMenuOpen(false)}
+                href={path}
+                className={activeSection === id ? "nav-active" : undefined}
+                aria-current={activeSection === id ? "page" : undefined}
+                onClick={(event) => navigateToSection(id, event)}
               >
                 {label}
               </a>
@@ -236,13 +532,17 @@ export default function PortfolioClient({ content, preview = false }: { content:
             >
               {theme === "light" ? <MoonIcon /> : <SunIcon />}
             </button>
-            <a className="pill-button pill-primary header-cta" href="#contact">
+            <a
+              className="pill-button pill-primary header-cta"
+              href={sectionToPath.contact}
+              onClick={(event) => navigateToSection("contact", event)}
+            >
               Let&apos;s Talk <ArrowRight size={14} />
             </a>
             <button
               type="button"
               className="icon-button mobile-menu"
-              onClick={() => setMenuOpen(!menuOpen)}
+              onClick={() => setMenuOpen((prev) => !prev)}
               aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={menuOpen}
             >
@@ -263,26 +563,39 @@ export default function PortfolioClient({ content, preview = false }: { content:
             <p className="hero-role">{profile.role}</p>
             <p className="hero-description">{site.heroDescription}</p>
             <div className="hero-actions">
-              <a className="pill-button pill-primary" href="#works">
+              <a
+                className="pill-button pill-primary"
+                href={sectionToPath.works}
+                onClick={(event) => navigateToSection("works", event)}
+              >
                 View My Work <ArrowRight size={15} />
               </a>
-              <a className="pill-button pill-outline" href="#contact">
+              <a
+                className="pill-button pill-outline"
+                href={sectionToPath.contact}
+                onClick={(event) => navigateToSection("contact", event)}
+              >
                 Hire Me <MailIcon size={15} />
               </a>
             </div>
             <div className="hero-socials">
-              {profile.linkedin && (
-                <a href={profile.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" title="LinkedIn">
+              {whatsappHref && (
+                <a href={whatsappHref} target="_blank" rel="noreferrer" aria-label="WhatsApp" title={`WhatsApp (${whatsappRaw})`}>
+                  <WhatsAppIcon />
+                </a>
+              )}
+              {linkedinUrl && (
+                <a href={linkedinUrl} target="_blank" rel="noreferrer" aria-label="LinkedIn" title="LinkedIn">
                   <LinkedInIcon />
                 </a>
               )}
-              {profile.github && (
-                <a href={profile.github} target="_blank" rel="noreferrer" aria-label="GitHub" title="GitHub">
+              {githubUrl && (
+                <a href={githubUrl} target="_blank" rel="noreferrer" aria-label="GitHub" title="GitHub">
                   <GitHubIcon />
                 </a>
               )}
-              {profile.email && (
-                <a href={`mailto:${profile.email}`} aria-label="Email" title="Email">
+              {emailAddress && (
+                <a href={`mailto:${emailAddress}`} aria-label="Email" title={emailAddress}>
                   <MailIcon size={17} />
                 </a>
               )}
@@ -304,7 +617,12 @@ export default function PortfolioClient({ content, preview = false }: { content:
                 </svg>
               </div>
             </div>
-            <a className="scroll-cue" href="#capabilities" aria-label="Scroll down to skills">
+            <a
+              className="scroll-cue"
+              href={sectionToPath.capabilities}
+              onClick={(event) => navigateToSection("capabilities", event)}
+              aria-label="Scroll down to skills"
+            >
               <span className="scroll-cue-line" />
               <span>Scroll<br />Down</span>
               <span className="scroll-cue-arrow">↓</span>
@@ -322,30 +640,58 @@ export default function PortfolioClient({ content, preview = false }: { content:
             <p>
               A practical toolkit across software engineering, product development, and business operations — built to ship real solutions.
             </p>
-            <a className="pill-button pill-accent-outline" href="#journey">
+            <a
+              className="pill-button pill-accent-outline"
+              href={sectionToPath.journey}
+              onClick={(event) => navigateToSection("journey", event)}
+            >
               Explore Journey <ArrowRight size={14} />
             </a>
           </div>
 
           <div className="skills-grid">
-            {visibleSkills.map((skill, index) => (
-              <article className="skill-card" key={skill.group}>
-                <div className="skill-icon-badge">
-                  <SkillIcon index={index} />
-                </div>
-                <h3>{skill.group}</h3>
-                <p className="skill-sub">{skill.items.length} core competencies</p>
-                <div className="skill-chips">
-                  {skill.items.slice(0, 5).map((item) => (
-                    <span key={item}>{item}</span>
-                  ))}
-                  {skill.items.length > 5 && <span className="chip-more">+{skill.items.length - 5}</span>}
-                </div>
-                <div className="skill-bar" aria-hidden="true">
-                  <span style={{ width: `${Math.min(96, 76 + skill.items.length * 3)}%` }} />
-                </div>
-              </article>
-            ))}
+            {visibleSkills.map((skill, index) => {
+              const isExpanded = Boolean(expandedSkills[skill.group]);
+              const hasOverflow = skill.items.length > 5;
+              const displayedItems = isExpanded ? skill.items : skill.items.slice(0, 5);
+              const remainingCount = skill.items.length - 5;
+
+              return (
+                <article className={`skill-card ${isExpanded ? "is-expanded" : ""}`} key={skill.group}>
+                  <div className="skill-icon-badge">
+                    <SkillIcon index={index} />
+                  </div>
+                  <h3>{skill.group}</h3>
+                  <p className="skill-sub">{skill.items.length} core competencies</p>
+                  <div className="skill-chips">
+                    {displayedItems.map((item) => (
+                      <span key={item} className="skill-chip">
+                        {item}
+                      </span>
+                    ))}
+                    {hasOverflow && (
+                      <button
+                        type="button"
+                        className={`chip-more ${isExpanded ? "is-expanded" : ""}`}
+                        onClick={() => toggleSkillGroup(skill.group)}
+                        aria-expanded={isExpanded}
+                        aria-label={
+                          isExpanded
+                            ? `Show fewer skills in ${skill.group}`
+                            : `Show ${remainingCount} more skills in ${skill.group}`
+                        }
+                        title={isExpanded ? "Collapse skills" : `Show ${remainingCount} more`}
+                      >
+                        {isExpanded ? "Show less" : `+${remainingCount}`}
+                      </button>
+                    )}
+                  </div>
+                  <div className="skill-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.min(96, 76 + skill.items.length * 3)}%` }} />
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -403,7 +749,11 @@ export default function PortfolioClient({ content, preview = false }: { content:
               </div>
             </div>
 
-            <a className="pill-button pill-primary" href="#contact">
+            <a
+              className="pill-button pill-primary"
+              href={sectionToPath.contact}
+              onClick={(event) => navigateToSection("contact", event)}
+            >
               Let&apos;s Work Together <ArrowRight size={15} />
             </a>
           </div>
@@ -528,9 +878,7 @@ export default function PortfolioClient({ content, preview = false }: { content:
           <div className="journey-intro">
             <span className="kicker">EXPERIENCE &amp; EDUCATION</span>
             <h2>An Ongoing Journey</h2>
-            <p>
-              {site.futureDescription}
-            </p>
+            <p>{site.futureDescription}</p>
             <div className="journey-philosophy">
               <span>PERSONAL PHILOSOPHY</span>
               <blockquote>&ldquo;{profile.philosophy}&rdquo;</blockquote>
@@ -580,22 +928,157 @@ export default function PortfolioClient({ content, preview = false }: { content:
               <span className="kicker kicker-light">LET&apos;S TALK</span>
               <h2>Got a Project in Mind?</h2>
               <p>{site.contactDescription}</p>
-              <div className="cta-links">
-                {profile.email && (
-                  <a href={`mailto:${profile.email}`} className="cta-link-chip">
-                    <MailIcon size={15} /> {profile.email}
-                  </a>
-                )}
-                {profile.linkedin && (
-                  <a href={profile.linkedin} target="_blank" rel="noreferrer" className="cta-link-chip">
-                    <LinkedInIcon /> LinkedIn
-                  </a>
-                )}
-                {profile.github && (
-                  <a href={profile.github} target="_blank" rel="noreferrer" className="cta-link-chip">
-                    <GitHubIcon /> GitHub
-                  </a>
-                )}
+
+              <div className="contact-info-grid" aria-label="Direct contact channels">
+                {/* WhatsApp / Phone */}
+                <div className={`contact-info-card ${whatsappHref ? "" : "is-placeholder"}`}>
+                  {whatsappHref ? (
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="contact-info-main"
+                      aria-label={`Chat on WhatsApp ${whatsappRaw}`}
+                    >
+                      <span className="contact-info-icon is-whatsapp">
+                        <WhatsAppIcon size={18} />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>WhatsApp / Phone</small>
+                        <strong>{whatsappRaw}</strong>
+                      </span>
+                    </a>
+                  ) : (
+                    <button type="button" className="contact-info-main" onClick={focusContactForm}>
+                      <span className="contact-info-icon is-whatsapp">
+                        <WhatsAppIcon size={18} />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>WhatsApp / Phone</small>
+                        <strong>Available upon request</strong>
+                      </span>
+                    </button>
+                  )}
+                  {whatsappRaw && (
+                    <button
+                      type="button"
+                      className={`contact-copy-btn ${copiedContact === "whatsapp" ? "is-copied" : ""}`}
+                      onClick={() => void handleCopyContact("whatsapp", whatsappRaw)}
+                      aria-label="Copy WhatsApp number"
+                      title={copiedContact === "whatsapp" ? "Copied!" : "Copy number"}
+                    >
+                      {copiedContact === "whatsapp" ? <CheckIcon /> : <CopyIcon />}
+                    </button>
+                  )}
+                </div>
+
+                {/* Email */}
+                <div className={`contact-info-card ${emailAddress ? "" : "is-placeholder"}`}>
+                  {emailAddress ? (
+                    <a
+                      href={`mailto:${emailAddress}`}
+                      className="contact-info-main"
+                      aria-label={`Send email to ${emailAddress}`}
+                    >
+                      <span className="contact-info-icon is-email">
+                        <MailIcon size={17} />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>Email</small>
+                        <strong>{emailAddress}</strong>
+                      </span>
+                    </a>
+                  ) : (
+                    <button type="button" className="contact-info-main" onClick={focusContactForm}>
+                      <span className="contact-info-icon is-email">
+                        <MailIcon size={17} />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>Email</small>
+                        <strong>Send via contact form</strong>
+                      </span>
+                    </button>
+                  )}
+                  {emailAddress && (
+                    <button
+                      type="button"
+                      className={`contact-copy-btn ${copiedContact === "email" ? "is-copied" : ""}`}
+                      onClick={() => void handleCopyContact("email", emailAddress)}
+                      aria-label="Copy email address"
+                      title={copiedContact === "email" ? "Copied!" : "Copy email"}
+                    >
+                      {copiedContact === "email" ? <CheckIcon /> : <CopyIcon />}
+                    </button>
+                  )}
+                </div>
+
+                {/* LinkedIn */}
+                <div className={`contact-info-card ${linkedinUrl ? "" : "is-placeholder"}`}>
+                  {linkedinUrl ? (
+                    <a
+                      href={linkedinUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="contact-info-main"
+                      aria-label="Visit LinkedIn profile"
+                    >
+                      <span className="contact-info-icon is-linkedin">
+                        <LinkedInIcon />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>LinkedIn</small>
+                        <strong>{formatSocialDisplay(linkedinUrl, "LinkedIn Profile")}</strong>
+                      </span>
+                      <span className="contact-info-ext" aria-hidden="true">
+                        <ExternalArrowIcon />
+                      </span>
+                    </a>
+                  ) : (
+                    <button type="button" className="contact-info-main" onClick={focusContactForm}>
+                      <span className="contact-info-icon is-linkedin">
+                        <LinkedInIcon />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>LinkedIn</small>
+                        <strong>Connect via message</strong>
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* GitHub */}
+                <div className={`contact-info-card ${githubUrl ? "" : "is-placeholder"}`}>
+                  {githubUrl ? (
+                    <a
+                      href={githubUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="contact-info-main"
+                      aria-label="Visit GitHub profile"
+                    >
+                      <span className="contact-info-icon is-github">
+                        <GitHubIcon />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>GitHub</small>
+                        <strong>{formatSocialDisplay(githubUrl, "GitHub Profile")}</strong>
+                      </span>
+                      <span className="contact-info-ext" aria-hidden="true">
+                        <ExternalArrowIcon />
+                      </span>
+                    </a>
+                  ) : (
+                    <button type="button" className="contact-info-main" onClick={focusContactForm}>
+                      <span className="contact-info-icon is-github">
+                        <GitHubIcon />
+                      </span>
+                      <span className="contact-info-body">
+                        <small>GitHub</small>
+                        <strong>Ask for repositories</strong>
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -636,7 +1119,11 @@ export default function PortfolioClient({ content, preview = false }: { content:
       <footer className="site-footer">
         <div className="section-shell">
           <div className="footer-top">
-            <a className="brand" href="#home">
+            <a
+              className="brand"
+              href={sectionToPath.home}
+              onClick={(event) => navigateToSection("home", event)}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="brand-logo" src={logoSrc} alt="RM Logo" width={36} height={36} />
               <span className="brand-text">
@@ -646,30 +1133,45 @@ export default function PortfolioClient({ content, preview = false }: { content:
             </a>
 
             <nav className="footer-nav" aria-label="Footer navigation">
-              {navItems.slice(0, 6).map(([label, id]) => (
-                <a key={id} href={`#${id}`}>
+              {navItems.slice(0, 6).map(([label, id, path]) => (
+                <a
+                  key={id}
+                  href={path}
+                  className={activeSection === id ? "footer-nav-active" : undefined}
+                  aria-current={activeSection === id ? "page" : undefined}
+                  onClick={(event) => navigateToSection(id, event)}
+                >
                   {label}
                 </a>
               ))}
             </nav>
 
             <div className="footer-socials">
-              {profile.linkedin && (
-                <a href={profile.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn">
+              {whatsappHref && (
+                <a href={whatsappHref} target="_blank" rel="noreferrer" aria-label="WhatsApp" title={`WhatsApp (${whatsappRaw})`}>
+                  <WhatsAppIcon />
+                </a>
+              )}
+              {linkedinUrl && (
+                <a href={linkedinUrl} target="_blank" rel="noreferrer" aria-label="LinkedIn" title="LinkedIn">
                   <LinkedInIcon />
                 </a>
               )}
-              {profile.github && (
-                <a href={profile.github} target="_blank" rel="noreferrer" aria-label="GitHub">
+              {githubUrl && (
+                <a href={githubUrl} target="_blank" rel="noreferrer" aria-label="GitHub" title="GitHub">
                   <GitHubIcon />
                 </a>
               )}
-              {profile.email && (
-                <a href={`mailto:${profile.email}`} aria-label="Email">
+              {emailAddress && (
+                <a href={`mailto:${emailAddress}`} aria-label="Email" title={emailAddress}>
                   <MailIcon size={17} />
                 </a>
               )}
-              <a className="back-top-link" href="#home">
+              <a
+                className="back-top-link"
+                href={sectionToPath.home}
+                onClick={(event) => navigateToSection("home", event)}
+              >
                 Top ↑
               </a>
             </div>

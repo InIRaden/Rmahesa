@@ -41,6 +41,7 @@ function validateContent(value: unknown): string | null {
   for (const field of ["name", "brand", "role", "location", "email", "linkedin", "github", "philosophy", "education", "fieldOfStudy", "gpa"]) {
     if (!isText(profile[field], 2000)) return `Invalid profile field: ${field}.`;
   }
+  if (profile.whatsapp !== undefined && !isText(profile.whatsapp, 100)) return "Invalid profile field: whatsapp.";
   if (typeof profile.email === "string" && profile.email && !/^\S+@\S+\.\S+$/.test(profile.email)) return "Contact email is not valid.";
   for (const field of ["linkedin", "github"] as const) {
     const link = profile[field];

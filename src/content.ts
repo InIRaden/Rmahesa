@@ -4,6 +4,7 @@ export const profile = {
   role: "Digital Visionary & Product Builder",
   location: "Indonesia",
   email: "iniradenmahesa8@gmail.com", // Add a verified contact email before enabling form delivery.
+  whatsapp: "", // Add WhatsApp / phone number when available (e.g. +62 812-3456-7890).
   linkedin: "", // Add the real profile URL when available.
   github: "", // Add the real profile URL when available.
   philosophy: "Think Beyond Possibilities. Build Beyond Boundaries.",
