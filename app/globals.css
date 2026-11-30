@@ -2955,3 +2955,140 @@ h1, h2, h3, h4, p { margin-top: 0; }
   font-size: 11px;
   font-weight: 700;
 }
+
+/* About CTA Row & Admin AI Export Cards */
+.about-cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.cms-ai-cv-trigger { min-height: 32px; padding: 0 12px; font-size: 12px; }
+.cms-ai-export-card {
+  margin-top: 10px;
+  padding: 13px 15px;
+  border-radius: 13px;
+  border: 1px solid rgba(53, 88, 245, 0.24);
+  background: rgba(53, 88, 245, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cms-ai-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cms-export-btn { min-height: 34px; padding: 0 13px; font-size: 12.5px; }
+
+/* Dedicated ATS CV Page (/cv) */
+.cv-page-shell {
+  min-height: 100vh;
+  background: #f1f4f9;
+  color: #111111;
+  padding: 24px 16px 56px;
+}
+.cv-toolbar {
+  width: min(820px, 100%);
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cv-toolbar-back {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #d3d9e6;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+.cv-toolbar-back:hover { border-color: #3558f5; color: #3558f5; }
+.cv-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.16s ease;
+}
+.cv-btn-primary { background: #3558f5; color: #ffffff; box-shadow: 0 8px 20px rgba(53, 88, 245, 0.24); }
+.cv-btn-primary:hover { background: #2545d8; }
+.cv-btn-outline { background: #ffffff; color: #111622; border-color: #d3d9e6; }
+.cv-btn-outline:hover { border-color: #3558f5; color: #3558f5; }
+
+.cv-sheet {
+  width: min(820px, 100%);
+  margin: 0 auto;
+  background: #ffffff;
+  color: #111111;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 42px 48px;
+  box-shadow: 0 14px 38px rgba(15, 23, 42, 0.08);
+  font-family: Calibri, 'Segoe UI', Arial, Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.48;
+}
+.cv-sheet-header {
+  border-bottom: 2px solid #111111;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+.cv-sheet-header h1 {
+  margin: 0 0 3px;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #111111;
+}
+.cv-sheet-headline { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: #333333; }
+.cv-sheet-contact { margin: 0; font-size: 12.5px; color: #222222; word-break: break-word; }
+.cv-section { margin-top: 16px; }
+.cv-section h2 {
+  font-size: 13.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  border-bottom: 1px solid #444444;
+  padding-bottom: 3px;
+  margin: 0 0 9px;
+  color: #111111;
+}
+.cv-summary { margin: 0; }
+.cv-entry { margin-bottom: 11px; break-inside: avoid; }
+.cv-entry-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.cv-entry-row strong { font-size: 14px; font-weight: 700; color: #111111; }
+.cv-entry-row span { font-size: 12.5px; color: #333333; white-space: nowrap; }
+.cv-entry-sub { font-size: 13px; color: #333333; font-style: italic; margin-top: 1px; }
+.cv-entry ul { margin: 4px 0 0; padding-left: 18px; }
+.cv-entry li { margin-bottom: 3px; }
+.cv-skill-line { margin: 0 0 4px; font-size: 13.5px; }
+.cv-cert-row { margin-bottom: 5px; }
+
+@media (max-width: 640px) {
+  .cv-sheet { padding: 24px 20px; }
+  .cv-entry-row { flex-direction: column; gap: 2px; }
+}
+
+@media print {
+  @page { size: A4; margin: 14mm 16mm; }
+  .no-print { display: none !important; }
+  .cv-page-shell { background: #ffffff; padding: 0; }
+  .cv-sheet {
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    font-size: 10.5pt;
+    line-height: 1.42;
+  }
+}

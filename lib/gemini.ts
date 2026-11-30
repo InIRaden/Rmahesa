@@ -1,3 +1,4 @@
+import type { AtsCvData, DownloadableFileData } from "@/lib/cv-export";
 import type { PortfolioContent } from "@/src/content";
 
 export type ChatTurn = {
@@ -310,6 +311,7 @@ export type CmsPatch = {
   addJourney?: PortfolioContent["journey"];
   certificates?: PortfolioContent["certificates"];
   addCertificates?: PortfolioContent["certificates"];
+  atsCv?: AtsCvData;
 };
 
 export function isGeminiConfigured() {
@@ -337,7 +339,14 @@ export function buildAdminSystemPrompt(content: PortfolioContent, projectId?: st
     `CAPABILITIES:`,
     `1. Answer technical, architecture, debugging, product, or business questions.`,
     `2. EXTERNAL LINKS & FILES: Whenever fetched webpage/GitHub/PDF/image context is attached in the user message (marked with [Attached Context: ...]), READ IT THOROUGHLY and follow the user's exact instruction using that source material. Never claim you cannot access a link if its fetched content is provided.`,
-    `3. ACT AS A CMS AGENT: Whenever the user asks you to generate, fill, rewrite, add, or update ANY content on the website (Hero, Header, Profile, About, Projects, Ventures, Skills, Experience/Journey, Page Copy, Contact copy, SEO), you MUST include a JSON block fenced with \`\`\`cms-patch and \`\`\` at the end of your reply containing ONLY the fields to update.`,
+    `3. ACT AS A CMS AGENT: Whenever the user asks you to generate, fill, rewrite, add, or update ANY content on the website (Hero, Header, Profile, About, Projects, Ventures, Skills, Experience/Journey, Certificates, Page Copy, Contact copy, SEO), you MUST include a JSON block fenced with \`\`\`cms-patch and \`\`\` at the end of your reply containing ONLY the fields to update.`,
+    `4. GENERATE DOWNLOADABLE ATS CV (PDF & WORD): You HAVE direct file export buttons in this CMS! NEVER say you cannot generate PDF/Word files. Whenever the user asks to create, generate, or download a CV / Resume / ATS CV, you MUST emit a valid JSON block fenced with \`\`\`ats-cv and \`\`\` so the UI immediately displays 1-click "Download PDF (ATS)", "Download Word (.doc)", and "Save as Public Portfolio CV" buttons!`,
+    `   ATS CV QUALITY STANDARD (HRD-READY):`,
+    `   - Use ALL real facts from the portfolio data (profile, experience/journey, ventures, projects, skills, education, GPA, certificates) — never invent fake companies or degrees.`,
+    `   - Write a crisp 3-sentence Professional Summary clearly stating identity, core technical & product strengths, and business/engineering impact.`,
+    `   - Every experience & project MUST have 2–4 strong, action-verb bullet points (Built, Engineered, Designed, Led, Developed, Optimized) explaining WHAT was built, HOW (tech stack/method), and IMPACT/OUTCOME so HRD & hiring managers immediately understand capability without needing follow-up clarification.`,
+    `   - Schema for \`\`\`ats-cv: { "fullName", "headline", "location", "email", "phone"?, "linkedin"?, "github"?, "summary", "experience": [{"role","organization","period","location"?,"bullets":[...]}], "projects": [{"name","role","period"?,"stack":[...],"bullets":[...]}], "education": [{"institution","degree","period","gpa"?,"highlights"?:[...]}], "skills": [{"category","items":[...]}], "certifications": [{"title","issuer","date"}], "languages": ["Indonesian (Native)", "English (Professional)"] }`,
+    `5. GENERATE OTHER DOWNLOADABLE FILES (WORD, EXCEL/CSV, PDF, TXT, MD): Whenever the user asks to export or download ANY other document (Word/DOC, Excel/CSV table, PDF report, Markdown, or TXT), NEVER refuse. Emit a valid JSON block fenced with \`\`\`download-file and \`\`\` using schema: { "filename": "nama-file", "format": "doc"|"csv"|"pdf"|"txt"|"md", "title": "Document Title", "content": "full document text or valid CSV rows with commas and newlines" }.`,
     ``,
     `ALLOWED \`cms-patch\` JSON SCHEMA (include only keys being changed):`,
     `{`,
@@ -453,12 +462,92 @@ export function extractCmsPatch(rawText: string): {
     if (Array.isArray(parsed.journey) && parsed.journey.length > 0) summary.push(`Experience (${parsed.journey.length})`);
     if (Array.isArray(parsed.addCertificates) && parsed.addCertificates.length > 0) summary.push(`+${parsed.addCertificates.length} Certificate`);
     if (Array.isArray(parsed.certificates) && parsed.certificates.length > 0) summary.push(`Certificates (${parsed.certificates.length})`);
+    if (parsed.atsCv) summary.push("Public ATS CV");
 
     if (summary.length === 0) return { cleanReply, patch: null, summary: [] };
     return { cleanReply, patch: parsed, summary };
   } catch {
     return { cleanReply, patch: null, summary: [] };
   }
+}
+
+export function extractAiArtifacts(rawText: string): {
+  cleanReply: string;
+  patch: CmsPatch | null;
+  summary: string[];
+  atsCv: AtsCvData | null;
+  downloadFile: DownloadableFileData | null;
+} {
+  let working = rawText;
+  let atsCv: AtsCvData | null = null;
+  let downloadFile: DownloadableFileData | null = null;
+
+  const cvMatch = working.match(/```ats-cv\s*([\s\S]*?)```/i);
+  if (cvMatch) {
+    working = working.replace(cvMatch[0], "").trim();
+    try {
+      const parsed = JSON.parse(cvMatch[1].trim()) as Partial<AtsCvData>;
+      if (parsed && typeof parsed === "object" && typeof parsed.fullName === "string" && typeof parsed.summary === "string") {
+        atsCv = {
+          fullName: parsed.fullName,
+          headline: parsed.headline ?? "",
+          location: parsed.location ?? "",
+          email: parsed.email ?? "",
+          phone: parsed.phone,
+          linkedin: parsed.linkedin,
+          github: parsed.github,
+          portfolioUrl: parsed.portfolioUrl,
+          summary: parsed.summary,
+          experience: Array.isArray(parsed.experience) ? parsed.experience : [],
+          projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+          education: Array.isArray(parsed.education) ? parsed.education : [],
+          skills: Array.isArray(parsed.skills) ? parsed.skills : [],
+          certifications: Array.isArray(parsed.certifications) ? parsed.certifications : [],
+          languages: Array.isArray(parsed.languages) ? parsed.languages : [],
+        };
+      }
+    } catch {
+      atsCv = null;
+    }
+  }
+
+  const fileMatch = working.match(/```download-file\s*([\s\S]*?)```/i);
+  if (fileMatch) {
+    working = working.replace(fileMatch[0], "").trim();
+    try {
+      const parsed = JSON.parse(fileMatch[1].trim()) as Partial<DownloadableFileData>;
+      const validFormats = new Set(["doc", "csv", "pdf", "txt", "md"]);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        typeof parsed.content === "string" &&
+        parsed.content.trim().length > 0
+      ) {
+        const format = validFormats.has(String(parsed.format))
+          ? (parsed.format as DownloadableFileData["format"])
+          : "doc";
+        downloadFile = {
+          filename: typeof parsed.filename === "string" && parsed.filename.trim() ? parsed.filename.trim() : "mahesa-document",
+          format,
+          title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : "Generated Document",
+          content: parsed.content,
+        };
+      }
+    } catch {
+      downloadFile = null;
+    }
+  }
+
+  const { cleanReply, patch, summary } = extractCmsPatch(working);
+  const finalReply =
+    cleanReply ||
+    (atsCv
+      ? "CV ATS profesional Anda sudah siap! Gunakan tombol di bawah untuk mengunduh langsung dalam format PDF (ATS), Word (.doc), atau menyimpannya sebagai CV publik di website portofolio Anda."
+      : downloadFile
+        ? `File "${downloadFile.title}" siap diunduh. Klik tombol download di bawah.`
+        : "Permintaan berhasil diproses.");
+
+  return { cleanReply: finalReply, patch, summary, atsCv, downloadFile };
 }
 
 export async function generateGeminiReplyWithMeta({

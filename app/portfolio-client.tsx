@@ -82,6 +82,14 @@ function ExternalArrowIcon({ size = 14 }: { size?: number }) {
   );
 }
 
+function DownloadIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function MailIcon({ size = 15 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -582,6 +590,9 @@ export default function PortfolioClient({ content, preview = false }: { content:
               >
                 Hire Me <MailIcon size={15} />
               </a>
+              <a className="pill-button pill-outline" href="/cv">
+                Download CV <DownloadIcon size={15} />
+              </a>
             </div>
             <div className="hero-socials">
               {whatsappHref && (
@@ -754,13 +765,18 @@ export default function PortfolioClient({ content, preview = false }: { content:
               </div>
             </div>
 
-            <a
-              className="pill-button pill-primary"
-              href={sectionToPath.contact}
-              onClick={(event) => navigateToSection("contact", event)}
-            >
-              Let&apos;s Work Together <ArrowRight size={15} />
-            </a>
+            <div className="about-cta-row">
+              <a
+                className="pill-button pill-primary"
+                href={sectionToPath.contact}
+                onClick={(event) => navigateToSection("contact", event)}
+              >
+                Let&apos;s Work Together <ArrowRight size={15} />
+              </a>
+              <a className="pill-button pill-outline" href="/cv">
+                Download CV <DownloadIcon size={15} />
+              </a>
+            </div>
           </div>
         </div>
       </section>

@@ -3,6 +3,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, KeyboardEvent } from "react";
 import AiMarkdown from "@/app/ai-markdown";
+import {
+  downloadAtsCvWord,
+  downloadGeneratedFile,
+  openAtsCvPrintPdf,
+  type AtsCvData,
+  type DownloadableFileData,
+} from "@/lib/cv-export";
 import type { AiModelOption, CmsPatch } from "@/lib/gemini";
 import type { PortfolioContent } from "@/src/content";
 
@@ -29,14 +36,20 @@ type MessageItem = {
   usedModel?: string;
   cmsPatch?: CmsPatch | null;
   patchSummary?: string[];
+  atsCv?: AtsCvData | null;
+  downloadFile?: DownloadableFileData | null;
   applied?: boolean;
+  cvSaved?: boolean;
 };
 
+const ATS_CV_PROMPT =
+  "Buatkan CV ATS profesional yang sangat jelas, tajam, terstruktur (metode STAR), dan siap dikirim ke HRD/perusahaan sesuai seluruh data portofolio saya (profil, pengalaman, proyek, ventures, skills, pendidikan, dan sertifikat) agar HRD langsung memahami kompetensi saya tanpa perlu bertanya ulang. Sertakan dalam format siap unduh PDF & Word.";
+
 const starterPrompts = [
+  "Buat CV ATS profesional siap kirim HRD (PDF & Word) sesuai data portofolio saya",
   "Generate ulang copy Hero, About & SEO agar lebih profesional dan tajam",
   "Tambahkan 1 project baru (judul, role, deskripsi, stack, outcome) untuk portofolio saya",
-  "Rapikan & perbarui daftar Skills agar lebih kuat untuk posisi Software Engineer",
-  "Bantu pecah roadmap & arsitektur untuk proyek yang sedang saya kerjakan",
+  "Export daftar seluruh proyek & skills saya ke file Excel (CSV) siap unduh",
 ];
 
 function formatBytes(bytes: number): string {
@@ -277,6 +290,8 @@ export default function AiAssistant({
         assistantMessage?: MessageItem;
         cmsPatch?: CmsPatch | null;
         patchSummary?: string[];
+        atsCv?: AtsCvData | null;
+        downloadFile?: DownloadableFileData | null;
         error?: string;
       };
       if (!res.ok || !data.assistantMessage || !data.conversationId) {
@@ -288,7 +303,10 @@ export default function AiAssistant({
         usedModel: data.usedModel,
         cmsPatch: data.cmsPatch ?? null,
         patchSummary: data.patchSummary ?? [],
+        atsCv: data.atsCv ?? null,
+        downloadFile: data.downloadFile ?? null,
         applied: false,
+        cvSaved: false,
       };
 
       setActiveId(data.conversationId);
@@ -328,6 +346,14 @@ export default function AiAssistant({
     const ok = await onApplyPatch(patch);
     if (ok) {
       setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, applied: true } : m)));
+    }
+  }
+
+  async function handleSaveAtsCv(messageId: string, atsCv: AtsCvData) {
+    setError("");
+    const ok = await onApplyPatch({ atsCv });
+    if (ok) {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, cvSaved: true } : m)));
     }
   }
 
@@ -469,9 +495,19 @@ export default function AiAssistant({
               <h2>{activeProject ? `Focus: ${activeProject.title}` : "Mahesa AI Assistant"}</h2>
             </div>
             <div className="cms-ai-header-badges">
+              <button
+                type="button"
+                className="cms-outline-button cms-ai-cv-trigger"
+                disabled={sending}
+                onClick={() => void sendMessage(ATS_CV_PROMPT)}
+              >
+                ✦ Buat CV ATS
+              </button>
+              <a href="/cv" target="_blank" rel="noreferrer" className="cms-outline-button cms-ai-cv-trigger">
+                Lihat / Unduh CV ↗
+              </a>
               <span className="cms-ai-context-pill">{selectedModel}</span>
               {enableWebTools && <span className="cms-ai-web-pill">Web &amp; Link ON</span>}
-              {activeProject && <span className="cms-ai-context-pill">{activeProject.stack.slice(0, 2).join(" · ")}</span>}
             </div>
           </div>
 
@@ -501,6 +537,60 @@ export default function AiAssistant({
                   <div className="cms-ai-bubble-text">
                     {msg.role === "assistant" ? <AiMarkdown content={msg.content} /> : msg.content}
                   </div>
+                  {msg.atsCv && (
+                    <div className="cms-ai-export-card">
+                      <div className="cms-ai-patch-info">
+                        <strong>CV ATS Profesional Siap Diunduh</strong>
+                        <span>
+                          {msg.atsCv.fullName} · {msg.atsCv.experience.length} Experience · {msg.atsCv.projects.length} Projects ·{" "}
+                          {msg.atsCv.skills.length} Skill Groups
+                        </span>
+                      </div>
+                      <div className="cms-ai-export-actions">
+                        <button
+                          type="button"
+                          className="cms-primary-button cms-export-btn"
+                          onClick={() => openAtsCvPrintPdf(msg.atsCv!)}
+                        >
+                          Download PDF (ATS)
+                        </button>
+                        <button
+                          type="button"
+                          className="cms-outline-button cms-export-btn"
+                          onClick={() => downloadAtsCvWord(msg.atsCv!)}
+                        >
+                          Download Word (.doc)
+                        </button>
+                        <button
+                          type="button"
+                          className="cms-outline-button cms-export-btn"
+                          disabled={msg.cvSaved}
+                          onClick={() => void handleSaveAtsCv(msg.id, msg.atsCv!)}
+                        >
+                          {msg.cvSaved ? "Tersimpan di Web ✓" : "Pasang ke Tombol CV Web"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {msg.downloadFile && (
+                    <div className="cms-ai-export-card">
+                      <div className="cms-ai-patch-info">
+                        <strong>{msg.downloadFile.title}</strong>
+                        <span>
+                          Format: {msg.downloadFile.format.toUpperCase()} · {msg.downloadFile.filename}
+                        </span>
+                      </div>
+                      <div className="cms-ai-export-actions">
+                        <button
+                          type="button"
+                          className="cms-primary-button cms-export-btn"
+                          onClick={() => downloadGeneratedFile(msg.downloadFile!)}
+                        >
+                          Download .{msg.downloadFile.format}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {msg.cmsPatch && msg.patchSummary && msg.patchSummary.length > 0 && (
                     <div className="cms-ai-patch-card">
                       <div className="cms-ai-patch-info">

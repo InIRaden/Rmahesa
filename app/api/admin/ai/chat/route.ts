@@ -3,7 +3,7 @@ import { getAdminSession } from "@/lib/auth";
 import { getDraftContent } from "@/lib/content-store";
 import {
   buildAdminSystemPrompt,
-  extractCmsPatch,
+  extractAiArtifacts,
   fetchExternalUrlContexts,
   generateGeminiReplyWithMeta,
   type AiAttachment,
@@ -185,10 +185,10 @@ export async function POST(request: Request) {
       attachments: allAttachments,
       model: requestedModel,
       enableWebTools,
-      maxOutputTokens: 2048,
+      maxOutputTokens: 3200,
     });
 
-    const { cleanReply, patch, summary } = extractCmsPatch(rawReply);
+    const { cleanReply, patch, summary, atsCv, downloadFile } = extractAiArtifacts(rawReply);
 
     const userMessage = await prisma.aiMessage.create({
       data: { conversationId: conversation.id, role: "user", content: savedUserContent },
@@ -220,6 +220,8 @@ export async function POST(request: Request) {
       assistantMessage,
       cmsPatch: patch,
       patchSummary: summary,
+      atsCv,
+      downloadFile,
     });
   } catch (error) {
     console.error("Admin AI chat failed", error);

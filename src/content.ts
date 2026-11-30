@@ -164,6 +164,49 @@ export type CertificateItem = {
   published?: boolean;
 };
 
+export type StoredAtsCv = {
+  fullName: string;
+  headline: string;
+  location: string;
+  email: string;
+  phone?: string;
+  linkedin?: string;
+  github?: string;
+  portfolioUrl?: string;
+  summary: string;
+  experience: Array<{
+    role: string;
+    organization: string;
+    period: string;
+    location?: string;
+    bullets: string[];
+  }>;
+  projects: Array<{
+    name: string;
+    role: string;
+    period?: string;
+    stack: string[];
+    bullets: string[];
+  }>;
+  education: Array<{
+    institution: string;
+    degree: string;
+    period: string;
+    gpa?: string;
+    highlights?: string[];
+  }>;
+  skills: Array<{
+    category: string;
+    items: string[];
+  }>;
+  certifications?: Array<{
+    title: string;
+    issuer: string;
+    date: string;
+  }>;
+  languages?: string[];
+};
+
 export type PortfolioContent = {
   profile: typeof profile & {
     education: string;
@@ -178,6 +221,7 @@ export type PortfolioContent = {
   skills: Array<(typeof skills)[number] & { published?: boolean }>;
   journey: Array<(typeof journey)[number] & { published?: boolean; imageUrl?: string }>;
   certificates: CertificateItem[];
+  atsCv?: StoredAtsCv | null;
   site: {
     heroGreeting: string;
     heroTitleLine1: string;

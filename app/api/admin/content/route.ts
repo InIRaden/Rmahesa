@@ -110,6 +110,13 @@ function validateContent(value: unknown): string | null {
       }
     }
   }
+  if (content.atsCv !== undefined && content.atsCv !== null) {
+    if (typeof content.atsCv !== "object") return "Invalid atsCv payload.";
+    const cvObj = content.atsCv as Record<string, unknown>;
+    if (!isText(cvObj.fullName, 300) || !isText(cvObj.headline, 500) || !isText(cvObj.summary, 4000)) {
+      return "Invalid atsCv required fields.";
+    }
+  }
   if (!Array.isArray(content.media) || content.media.length > 200) return "Invalid media collection.";
   for (const [index, item] of (content.media as unknown[]).entries()) {
     if (!item || typeof item !== "object") return `Invalid media item at position ${index + 1}.`;

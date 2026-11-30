@@ -369,6 +369,7 @@ export default function AdminPanel({ initialContent, adminEmail }: { initialCont
         : patch.addCertificates
           ? [...(draft.certificates ?? []), ...patch.addCertificates]
           : (draft.certificates ?? []),
+      atsCv: patch.atsCv ?? draft.atsCv,
     };
 
     setDraft(nextDraft);
